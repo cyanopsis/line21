@@ -1,0 +1,27 @@
+; Samples U2's output (GP13) during selected lines: CC on line 21 and lines 11-21 plus three
+; lines in the picture for the disc analysis.
+; PIO clock 8.056 MHz (16 x 503.5 kHz): each sample takes 2 cycles = 0.248 us,
+; so 8 samples per CC bit and per bit in the Philips code. Autopush after 32 samples; DMA fetches the words.
+; Three words per line (fed by DMA): line syncs to wait for - 1, delay, number of samples - 1.
+; Lines are counted from the previous sampling, so several lines in the same field follow each other.
+.program vbi
+.wrap_target
+    pull block
+    mov x, osr          ; number of line syncs to wait for - 1
+line:
+    wait 1 gpio 10
+    wait 0 gpio 10      ; the line sync starts
+    jmp pin line [2]   ; The sync must be low for 1.1 us (three checks),
+    jmp pin line [2]   ; otherwise it is a disturbance and is not counted as a line sync
+    jmp pin line [2]
+    jmp x-- line
+    pull block
+    mov x, osr          ; delay in cycles after the line sync
+delay_loop:
+    jmp x-- delay_loop
+    pull block
+    mov y, osr          ; number of samples - 1
+sample_loop:
+    in pins, 1          ; one sample from GP13
+    jmp y-- sample_loop
+.wrap

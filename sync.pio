@@ -1,0 +1,34 @@
+; Measures the sync pulses from U1 on GP10.
+; For each pulse one word is sent: the low time in bits 31-16 and the high time before the pulse in bits 15-0,
+; both in loops of 2 PIO cycles (0.2 us at 10 MHz). DMA fetches the words into a ring buffer,
+; so that no pulse is lost while the processor is busy.
+; Low pulses shorter than about 0.9 us are disturbances (the color signal in the picture): they are sent as the word 0
+; and counted as high time. Fixed cycles per pulse: 20 (see line21.c, SYNC_FAST).
+.program sync_measure
+.wrap_target
+    mov x, ~null        ; the high time counts down from 0xFFFFFFFF
+high:
+    jmp pin high_n       ; still high
+    jmp low_maybe      ; falling edge
+high_n:
+    jmp x-- high
+low_maybe:
+    mov y, x            ; save the counter for the high time
+    jmp pin disturbance [3]  ; high again within about 0.9 us (three checks): a disturbance
+    jmp pin disturbance [3]
+    jmp pin disturbance
+    mov x, ~null
+low:
+    jmp pin done        ; rising edge: the pulse is over
+    jmp x-- low
+done:
+    mov x, ~x           ; x = low loops
+    in x, 16
+    mov x, ~y           ; x = high loops
+    in x, 16
+    push noblock
+.wrap
+disturbance:
+    push noblock        ; ISR is empty: the word 0 means a disturbance
+    mov x, y
+    jmp high            ; keep counting the high time

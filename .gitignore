@@ -1,0 +1,30 @@
+# Build output (Pico SDK / CMake / Ninja)
+build/
+*.uf2
+*.elf
+*.elf.map
+*.bin
+*.hex
+*.dis
+
+# Python caches from the tools
+__pycache__/
+
+# Wi-Fi credentials, never committed
+wifi_hemligt.h
+
+# Full subtitle tracks from commercial discs (copyrighted), kept locally only
+provfiler/
+
+# Built firmware kept locally for flashing (never committed)
+firmware/
+
+# Serial logs from tools/serial_log.py: may hold caption text from commercial films
+logs/
+
+# Editor and OS clutter
+.vscode/ipch/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini

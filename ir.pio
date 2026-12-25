@@ -1,0 +1,24 @@
+; Measures the IR receiver's levels. TSOP38238 (U3) on GP14 pulls low when it receives
+; carrier (mark). The length of each level goes into the RX FIFO, alternating mark and space,
+; starting with a mark. The clock is 2 MHz and each loop is two instructions,
+; so one step is 1 us. The value counts up from 0 (x counts down from 0xFFFFFFFF and is inverted).
+.program ir_measure
+.wrap_target
+    wait 0 pin 0          ; wait for a mark
+    mov x, ~null
+mark:
+    jmp pin mark_end     ; high level = the mark is over
+    jmp x-- mark
+mark_end:
+    mov isr, ~x
+    push noblock
+    mov x, ~null
+space:
+    jmp pin space_high     ; still high
+    jmp space_end
+space_high:
+    jmp x-- space
+space_end:
+    mov isr, ~x
+    push noblock
+.wrap
