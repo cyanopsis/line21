@@ -46,8 +46,8 @@ fast blanking).
 
 - Magic Sync needs a disc with closed captions. Without them you set the time
   yourself, and the subtitles start and pause with the disc picture.
-- Video in is composite only (RCA), no S-video. Video out is SCART only. There is no
-  composite output (RCA) for TVs without SCART, but one might be added in a later version.
+- Video in is composite only (RCA), no S-video. Video out is SCART only. An RCA
+  output is planned, see [Status](#status).
 - The fonts have Western European characters. Other alphabets, such as Greek or
   Cyrillic, need your own build of the firmware with those characters added in
   `tools/font.py`.
@@ -76,6 +76,7 @@ fast blanking).
 | Firmware | Version 1.0.5: [Releases](https://github.com/cyanopsis/line21/releases) |
 | Assembly guide | [docs/assembly-guide.md](docs/assembly-guide.md) |
 | Enclosure | Work in progress |
+| RCA output (composite video and stereo audio), for TVs without SCART | Planned. Needs a new version of the board; the SCART output stays |
 | Quick start guide | [docs/quick-start.md](docs/quick-start.md) |
 
 ## Build your own
@@ -109,9 +110,6 @@ Ideas, not promises:
 - Faster syncing with the Philips codes (chapter, frame) on the disc. This is only
   a theory so far: we don't know if any player passes the codes on in a form that
   Line21 can use. It has to be tested with more players.
-- Composite out, for TVs without a SCART input that accepts RGB. The subtitles are
-  drawn into the picture in black, white and gray. Needs new hardware. SCART stays
-  as it is.
 - Factory-made circuit boards and kits for sale, if there is enough interest. This
   has to be looked into first.
 - S-video from the player, which can give a better picture than composite. Needs
