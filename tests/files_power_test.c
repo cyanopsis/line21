@@ -97,6 +97,17 @@ static int fp_save(int slot, const uint32_t *t, const uint16_t *s, int n, int ns
     return file_fp_save(slot, file_fp_arrays, &a, n, ns, st, 1.0, NULL, 0, 0);
 }
 static int op_fp_save(void) { return fp_save(named("a.srt"), fp_t_b, fp_s_b, 900, 2, starts_b); }
+// The same with statistics per side: side 1 is done and keeps its end (the "L21D" record), with and without a side number
+static const file_side_t sides_b[2] = { { 1300, 3239000, 3240000 }, { 40, 3300000, -1 } };
+static int op_fp_ends(void) {
+    file_fp_arrays_t a = { fp_t_b, fp_s_b };
+    return file_fp_save(named("a.srt"), file_fp_arrays, &a, 900, 2, starts_b, 1.0, sides_b, 0, 0);
+}
+static bool ends_are(int slot, const file_side_t *want, int nr) {
+    file_side_t s[8]; int32_t st = -1; int n = 0;
+    bool num = file_fp_number(slot, &st, &n);
+    return file_fp_sides(slot, s, 8) == 2 && !memcmp(s, want, 2 * sizeof s[0]) && (nr ? num && n == nr && st == starts_b[0] : !num);
+}
 // As Magic Sync saves at a pause: the saved fingerprint where it lies in flash, 1200 new ones in RAM, merged
 static void fp_item(void *ctx, int k, uint32_t *t, uint16_t *chksum) { (void)ctx; magic_fp_item(k, t, chksum); }
 static int op_fp_merge(void) {
@@ -143,6 +154,7 @@ static bool done_replace(void) { return file_is("a.srt", data_b, 30000); }
 static bool done_rename(void) { return file_is("renamed.srt", data_a, 25000) && named("a.srt") < 0; }
 static bool done_delete(void) { return named("a.srt") < 0; }
 static bool done_fp(void) { return fp_state() == 2; }
+static bool done_fp_ends(void) { return done_fp() && ends_are(named("a.srt"), sides_b, 0); }
 static bool ok_fp_merge(void) { return z_ok() && a_old() && (fp_state() == 1 || fp_state() == 3); }
 static bool done_fp_merge(void) { return fp_state() == 3; }
 static bool done_fp_erase(void) { return fp_state() == 0; }
@@ -350,6 +362,7 @@ int main(void) {
     if (fp_state() != 1) { printf("FAIL  setup fp state\n"); return 1; }
     scenario("file_erase (Delete)", op_delete, ok_delete, done_delete, NULL);
     scenario("file_fp_save over a fingerprint", op_fp_save, ok_fp, done_fp, NULL);
+    scenario("file_fp_save with the end of a done side", op_fp_ends, ok_fp, done_fp_ends, NULL);
     scenario("Magic Sync's save: 3800 saved + 1200 new merged into 5000", op_fp_merge, ok_fp_merge, done_fp_merge, NULL);
     scenario("file_fp_erase (Clear)", op_fp_erase, ok_fp_erase, done_fp_erase, NULL);
     // file_fp_import (a whole block at once) is gone; the package's block as it arrives is tested below
@@ -375,6 +388,26 @@ int main(void) {
         for (int k = 0; k < magic_fp_count(); k++) { magic_fp_item(k, &kt, &ks); if (kt % 1000u == 507u) k5++; }
         expect("A replaced saved fingerprint: new captions it already has are dropped, the rest stay", saved && dropped == 5 &&
                magic_fp_new_count() == 5 && magic_fp_count() == FPA_N + 10 && k5 == 10);
+    }
+
+    // ---- the ends of done sides: after the block, or after the side number; not in a package ----
+    setup_a(true);
+    {
+        int slot = named("a.srt");
+        file_fp_arrays_t a = { fp_t_a, fp_s_a };
+        const uint8_t *p;
+        static const file_side_t none[2] = { { 1300, 3239000, -1 }, { 40, 3300000, -1 } };
+        bool ok = true; uint32_t length[2];
+        for (int nr = 0; nr <= 2; nr += 2) {         // the largest fingerprint: both records fit
+            ok = ok && file_fp_save(slot, file_fp_arrays, &a, FPN, 2, starts_b, 1.0, none, starts_b[0], nr) == 0 && ends_are(slot, none, nr);
+            length[0] = file_fp_block(slot, &p);
+            ok = ok && file_fp_save(slot, file_fp_arrays, &a, FPN, 2, starts_b, 1.0, sides_b, starts_b[0], nr) == 0 && ends_are(slot, sides_b, nr);
+            length[1] = file_fp_block(slot, &p);
+            ok = ok && length[0] == length[1];
+            restart();
+            ok = ok && ends_are(slot, sides_b, nr);
+        }
+        expect("The end of a done side is saved, with and without a side number, and is not in the package's block", ok);
     }
 
     // ---- a damaged post is not shown ----

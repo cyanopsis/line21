@@ -10,7 +10,9 @@ Every scenario runs for several seeds and places. KNOWN: a fault that is known a
 happening (then take it out of the list), as in tests/files_power_test.c.
 """
 import concurrent.futures
+import json
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -195,6 +197,195 @@ def from_the_start_again(s, place):
     synced(s, "from the start again")
     side_starts(s, 0)
 
+def add_timed(s, name, rate, late):
+    """A second file for the same film, at another speed and late ms later."""
+    def moved(m):
+        h, mi, sec, ms = map(int, m.groups())
+        t = max(0, int((((h * 60 + mi) * 60 + sec) * 1000 + ms) * rate + late))
+        return "%02d:%02d:%02d,%03d" % (t // 3600000, t // 60000 % 60, t // 1000 % 60, t % 1000)
+    with open(os.path.join(DATA, "synthetic.srt")) as f:
+        text = re.sub(r"(\d+):(\d+):(\d+),(\d+)", moved, f.read())
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "timed.srt"), "w") as f:
+            f.write(text)
+        s.upload(os.path.join(tmp, "timed.srt"), name)
+
+def side_1_then(s, place, middle, seconds=20):
+    """Side 1, stopped; the disc is turned, and middle() does something with Line21 before or after Play."""
+    s.do("play")
+    synced(s, "side 1"); s.run(60 + place)
+    s.do("stop"); s.run(seconds)
+    s.do("side", 2)
+    middle()
+    synced(s, "side 2")
+    side_starts(s, 0, SIDE2)
+
+def turned_with_text_off(s, place):
+    """The subtitles off while the disc is turned, and the file chosen again when side 2 plays"""
+    def middle():
+        s.source(-2); s.run(20)
+        s.do("play"); s.run(20 + place / 2)
+        s.source(0)
+    side_1_then(s, place, middle)
+
+def turned_and_chosen_before_play(s, place):
+    """The subtitles off and on again while the disc is turned"""
+    def middle():
+        s.source(-2); s.run(20); s.source(0); s.run(5)
+        s.do("play")
+    side_1_then(s, place, middle)
+
+def turned_and_chosen_again(s, place):
+    """The same file chosen again just after side 2 has started"""
+    def middle():
+        s.do("play"); s.run(15 + place / 8)
+        s.source(0)
+    side_1_then(s, place, middle)
+
+def turned_and_reset(s, place):
+    """Reset to 0:00:00 just after side 2 has started"""
+    def middle():
+        s.do("play"); s.run(15 + place / 8)
+        s.http("/control?cmd=reset", b"")
+    side_1_then(s, place, middle)
+
+def text_off_in_a_pause(s, place):
+    """The subtitles off in the middle of a side, a long pause, and the file chosen again: no new side"""
+    s.do("play")
+    synced(s, "start"); s.run(300 + place)
+    s.source(-2); s.run(120)
+    s.do("pause"); s.run(60)
+    s.do("play"); s.run(60)
+    s.source(0)
+    synced(s, "after the pause"); s.run(120)
+    side_starts(s, 0)
+    same_side(s)
+
+def sides_of(s, slot=0):
+    d = json.loads(s.http("/sides?slot=%d" % slot)[1])
+    return d["playingUnknown"], d["sides"]
+
+def same_side(s, nr=0, captions=20):
+    """Side nr is still the one playing: it is followed further, and its captions grow with it"""
+    unknown, a = sides_of(s); s.run(180); _, b = sides_of(s)
+    check(not unknown and a[nr]["playing"], "%s: the side is not recognized" % s.state()["film"])
+    check(b[nr]["maxMs"] > a[nr]["maxMs"] + 150000 and b[nr]["captions"] > a[nr]["captions"] + captions, "the side does not grow: %s -> %s" % (a[nr], b[nr]))
+    check([x["start"] for x in a] == [x["start"] for x in b], "side starts %s -> %s" % (a, b))
+
+def chosen_again_on_a_side(s, place):
+    """The subtitles off and on, a new choice, and a reset in the middle of a side: it is still the same side"""
+    s.do("play")
+    synced(s, "start"); s.run(300 + place)
+    s.source(-2); s.run(20); s.source(0); synced(s, "off and on"); s.run(60); same_side(s)
+    s.source(0); synced(s, "chosen again"); s.run(60); same_side(s)
+    s.http("/control?cmd=reset", b""); synced(s, "after the reset"); s.run(60); same_side(s)
+    s.do("pause"); s.run(60); s.source(-2); s.run(5); s.do("play"); s.run(5)      # off in the pause
+    s.source(0); synced(s, "off in the pause"); s.run(60); same_side(s)
+    s.source(-2); s.run(20); s.do("skip", 200); s.run(20)                          # a skip changes no side
+    s.source(0); synced(s, "after a skip"); s.run(60); same_side(s)
+
+def other_side_with_text_off(s, place):
+    """Both sides known, the disc turned with the subtitles off: the side before gets nothing from the next one"""
+    s.do("play"); synced(s, "start"); s.run(60 + place); to_the_end(s, "side 1")
+    s.run(20); s.do("side", 2); s.do("play"); synced(s, "side 2"); s.run(400)
+    s.do("stop"); s.run(5); s.do("side", 1); s.run(20); s.do("play")
+    synced(s, "side 1 again"); s.run(300)
+    before = sides_of(s)[1]
+    s.source(-2); s.run(30); s.do("stop"); s.run(5); s.do("side", 2); s.run(20); s.do("play"); s.run(600)
+    s.source(0); synced(s, "side 2 again"); s.run(200)
+    after = sides_of(s)[1]
+    check(after[0]["maxMs"] == before[0]["maxMs"] and not after[0]["playing"], "side 1 grew: %s -> %s" % (before[0], after[0]))
+
+def learned_again(s, place):
+    """A forgotten side: its captions start over with the place it is followed to, though they are kept"""
+    s.do("play"); synced(s, "start"); s.run(900 + place)
+    start = sides_of(s)[1][0]["start"]
+    s.source(-2); s.run(2)
+    check(sides_of(s)[1][0]["captions"] > 100, "before: %s" % sides_of(s)[1])
+    check(s.http("/forgetside?slot=0&start=%d" % start, b"")[0] == 200, "Forget")
+    s.do("stop"); s.run(30); s.source(0); s.do("play")
+    synced(s, "again"); s.run(100)
+    one = sides_of(s)[1]
+    s.run(300)
+    two = sides_of(s)[1]
+    check(len(one) == 1 and one[0]["captions"] < 80, "all the captions at once: %s" % one)
+    check(two[0]["captions"] > one[0]["captions"] + 40, "they do not grow: %s -> %s" % (one, two))
+
+def reset_after_a_pause(s, place):
+    """A long pause in the middle of a side and then Reset to 0:00:00: no new side"""
+    s.do("play")
+    synced(s, "start"); s.run(300 + place)
+    s.do("pause"); s.run(60)
+    s.do("play"); s.run(3)
+    s.http("/control?cmd=reset", b"")
+    synced(s, "after the reset"); s.run(120)
+    side_starts(s, 0)
+    same_side(s)
+
+def another_file_in_a_pause(s, place):
+    """Another file for the same film, with other times, chosen in a long pause: no side starts there"""
+    add_timed(s, "film-pal.srt", 0.959041, 30000)
+    s.do("play")
+    synced(s, "start"); s.run(600 + place)
+    s.do("pause"); s.run(60)
+    s.source(1); s.run(5)
+    s.do("play"); s.run(900)
+    st = s.state()
+    check(st["sync"] == "in sync", "the other file is not in sync")
+    check(not st["starts"], "a false side start: %s" % st["starts"])
+
+def done_sides(s, slot=0):
+    """The start in the film (s) of every side of the file, and whether it is Done, by the web page's rule."""
+    d = json.loads(s.http("/sides?slot=%d" % slot)[1])
+    return [(round((x["start"] - FILE_LATE) / 1000), x["green"] and x["maxMs"] >= (d["fileEnd"] if x["endBy"] == "file" else x["end"]) - 60000)
+            for x in d["sides"]], d["done"]
+
+def forget_the_next_side(s, place):
+    """Side 2 forgotten: side 1 stays Done, also after a restart, and side 2 is learned again"""
+    s.do("play")
+    synced(s, "side 1")
+    to_the_end(s, "side 1")
+    s.run(20); s.do("side", 2); s.do("play")
+    synced(s, "side 2"); s.run(60 + place)
+    s.do("stop"); s.run(20)
+    check(done_sides(s) == ([(0, True), (SIDE2, False)], False), "before: %s" % (done_sides(s),))
+    start2 = max(s.state()["starts"])
+    s.source(-2) if place % 2 else s.http("/control?cmd=reset", b"")       # the side in use can not be forgotten
+    s.run(2)
+    status, text = s.http("/forgetside?slot=0&start=%d" % start2, b"")
+    check(status == 200, "Forget: %s" % text)
+    check(done_sides(s) == ([(0, True)], False), "after Forget: %s" % (done_sides(s),))
+    s.restart(); s.login(); s.source(0); s.run(5)
+    check(done_sides(s) == ([(0, True)], False), "after a restart: %s" % (done_sides(s),))
+    s.do("side", 2); s.do("play")
+    synced(s, "side 2 again")
+    side_starts(s, 0, SIDE2)
+    to_the_end(s, "side 2 again")
+    check(done_sides(s) == ([(0, True), (SIDE2, True)], True), "at the end: %s" % (done_sides(s),))
+
+def file_before_the_disc(s, place):
+    """A file whose time 0 comes after the disc's start (side 1 starts before 0): the film is done, and only Forget changes it"""
+    add_timed(s, "early.srt", 1.0, -FILE_LATE - 8000)
+    s.source(1)
+    s.do("play"); s.run(400 + place)
+    while s.state()["deck"] == "play":
+        s.run(60)
+    s.run(20); s.do("side", 2); s.do("play"); s.run(400)
+    while s.state()["deck"] == "play":
+        s.run(60)
+    s.run(20)
+    def sides():
+        d = json.loads(s.http("/sides?slot=1")[1])
+        return d["done"], [(x["start"], x["captions"], x["green"]) for x in d["sides"]]
+    done, both = sides()
+    check(len(both) == 2 and both[0][0] < 0, "side starts: %s" % (both,))
+    check(done and all(x[1] > 100 and x[2] for x in both), "the film is not done: %s %s" % (done, both))
+    s.source(-2); s.run(2)
+    check(sides() == (True, both), "from flash: %s" % (sides(),))
+    status, text = s.http("/forgetside?slot=1&start=%d" % both[1][0], b"")
+    check(status == 200, "Forget: %s" % text)
+    check(sides() == (False, both[:1]), "after Forget: %s, before %s" % (sides(), both))
+
 def bad_cc(s, place):
     """Weak captions: 5 % of the lines with a parity error, 5 % lost"""
     s.set("ccbad", 0.05); s.set("cclost", 0.05)
@@ -266,7 +457,8 @@ def dashboard(s, place):
     check(s.http("/status")[0] == 401, "the dashboard answers without the PIN")
 
 ALL = [normal, whole_film, turned_at_the_end, turned_after_an_overlap, skips, pauses, scan, middle_start, middle_start_paused, restart_middle, early_pause, skip_then_pause,
-       from_the_start_again, bad_cc, player_off, real_session, dashboard]
+       from_the_start_again, turned_with_text_off, turned_and_chosen_before_play, turned_and_chosen_again, turned_and_reset, text_off_in_a_pause,
+       reset_after_a_pause, chosen_again_on_a_side, other_side_with_text_off, learned_again, another_file_in_a_pause, forget_the_next_side, file_before_the_disc, bad_cc, player_off, real_session, dashboard]
 # scenario name: (text the error must hold, what is wrong)
 KNOWN = {
     "turned_at_the_end": ("side starts learned", "side 2 starts within GAP_SIDE_MS of where side 1 ended, so the clock is right without a larger move, "

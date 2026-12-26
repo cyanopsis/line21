@@ -3,7 +3,7 @@
 How to read a Line21 log (Settings › Advanced › Log › Start log), and how to go from
 a complaint to an answer. For anyone who analyzes a log.
 
-Valid for firmware 1.0.0. When a change alters what the log prints, update this
+Valid for firmware 1.0.5. When a change alters what the log prints, update this
 file in the same delivery.
 
 ## 1. The file
@@ -74,7 +74,7 @@ Example:
 | `G` | Glitches: pulses filtered out as disturbances. | 0–3 |
 | `E` | Line errors down,up: the text was drawn a line too late or too early. | 0,0 (single 1s happen) |
 | `U` | Unsynced lines. | 0 |
-| `CC…` | CC state (`found`, `weak`, `none`, `searching`) with reads OK,failed. When searching: `W` weak rounds,rounds. | found,30,0 |
+| `CC…` | CC state (`found`, `weak`, `none`, `searching`) with reads OK,failed. When searching: `W` weak rounds,rounds; only lines 20–21 count as weak. | found,30,0 |
 | `H` | Run-in high %: the CC threshold margin, set with trimmer RV1. | 15–28 |
 | `P` | Fields per second whose order (A or B) was measured, restarts of the field-order flywheel, its switches after 3 disagreeing measurements, and gaps bridged: core 0 stood still more than 12 ms (mostly a flash save) while the pulses kept coming, and the alternation went on by the time instead of a restart. The second to fourth figures run on until a second is reported, so after a log save they cover the seconds the save took; the first is always one second. Without measurements the flywheel only alternates, and after a restart it guesses: half the times wrong, and then the text is drawn in the swapped fields (letters look doubled and shaky) until measurements correct it, or never without them. A swap shows as CC moving from `21A` to `21B`. | 59–60,0,0,0; at a save the fourth figure may count, the second should not |
 | `Q` | Equalizing pulses and all wide (vertical sync) pulses counted in the latest field, one sample per second. Not the same as `B`, which counts only wide pulses that do not start a field. | 12,6 by the NTSC standard (expected) |
@@ -193,9 +193,17 @@ Events that point to a problem:
   chosen again, then the side played from its start). Only the side is set: the
   saved start is not adjusted and no restart is offered. The dashboard's row for a side it cannot place is
   `Side not recognized` / `Play it from the start`, shown only while the disc
-  plays. A new side start is still not
-  learned after such a gap: it is learned the next time the side is seen from its
-  start.
+  plays. A new side start is not learned after such a gap: it is learned the next
+  time the side is seen from its start. The row does not come when Magic Sync had
+  confirmed the place before the picture went away and only the file was chosen
+  again, the subtitles were off or the clock was reset since: then the place
+  before and after the gap decide, and a new side start is learned as usual.
+- `Clock: the film went on where it was before the picture went away: no side
+  start`. After a choice of file in a pause, the confirmed place shows that it was
+  a pause and not a new side. Expected, not a fault.
+- `Still on the side that started at h:mm:ss`. The file was chosen again (or the
+  clock reset) in the middle of a side and the film went on where it was, so
+  the side goes on being followed. Without it the row `Side not recognized` stays.
 - `Adjusted by hand: Magic Sync waits …`. The user moved the timing themselves.
 - `Side forgotten: h:mm:ss`. The user forgot that side of the chosen file
   on the dashboard; the next `Side start learned` for it is expected.

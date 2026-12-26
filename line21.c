@@ -41,16 +41,16 @@
 #define RGB_BASE   0             // GP0-GP8: RGB, GP9: fast blanking
 #define RGB_COUNT  10
 #define SYNC_HZ    10000000.0f   // the sync measurement's PIO clock 10 MHz
-#define TEXT_HZ    25000000.0f   // the text row's PIO clock 25 MHz (pixel 80 ns)
+#define TEXT_HZ    150000000.0f  // the text row's PIO clock 150 MHz, the system clock undivided (pixel 80 ns = PX_CYCLES)
 #define VBI_HZ     (16.0f * 503496.5f)   // VBI sampling: 2 cycles per sample = 0.248 us (8 samples per CC bit)
 
-#define TEXT_DELAY  294         // the text's left edge: 13.04 us after the line sync (40 ns per cycle; 326 - 32 for the disturbance guard in text_line.pio).
-                                // 286 (12.7 us) centers the canvas on the nominal active line; the 8 cycles more (0.32 us,
+#define TEXT_DELAY  1816        // the text's left edge: 13.12 us after the line sync (6.7 ns per cycle, 151 of them in text_line.pio's disturbance guard).
+                                // 1768 centers the canvas on the nominal active line; the 48 cycles more (0.32 us,
                                 // 4 px) center the menu on a CRT.
 // Position moves the whole canvas (subtitles, menu, messages, corner, Wi-Fi panel) sideways in
-// steps of 4 px = 8 cycles, at most ± 24 px: the left edge stays after the back porch, 11.1 us after the line sync, and the last pixel of a full
+// steps of 4 px = 48 cycles, at most ± 24 px: the left edge stays after the back porch, 11.1 us after the line sync, and the last pixel of a full
 // row ends at 61.0 us, 2.5 us before the next line sync that text_line.pio waits for.
-static uint32_t text_delay(void) { return (uint32_t)(TEXT_DELAY + 2 * H_STEP_PX * settings_h_steps()); }
+static uint32_t text_delay(void) { return (uint32_t)(TEXT_DELAY + PX_CYCLES * H_STEP_PX * settings_h_steps()); }
 #define VBI_DELAY  51          // line 21 (CC): sampling starts about 8.6 us after the line sync
 #define VBI_EARLY    27          // lines 11-20: about 5.6 us, so that sampling is done before the next line sync
 #define LIGHT_DELAY 74          // lines 60, 140, 220: about 11.5 us (the picture)
@@ -379,11 +379,12 @@ static volatile bool status_ready = false;
 
 // ---- the CC signal for the user (core 1, once per second from the status snapshot) ----
 // found: CC is locked and reads well. weak: many reads fail (locked), or the search sees a decoding line that never passes
-// (not locked). none: 60 s of disc picture without CC (a disc without captions, or RV1 so far off that no run-in is seen).
+// (not locked, lines 20-21). none: 60 s of disc picture without CC (a disc without captions, or RV1 so far off that no run-in is seen).
 // searching: anything else. Only seconds with the disc picture count, so pauses and side changes do not decide anything.
 #define CC_WINDOW_S     10      // the decision looks at the latest 10 seconds with the disc picture
 #define CC_NONE_S       60      // seconds of disc picture without CC before "none"
 #define CC_WEAK_MIN     100     // reads (locked) needed in the window before weak can be said
+#define CC_WEAK_FIRST   20      // the search says weak only for lines 20-21
 typedef enum { CCS_SEARCHING, CCS_FOUND, CCS_WEAK, CCS_NONE } cc_state_t;
 static const char *const cc_state_names[] = { "searching", "found", "weak", "none" };
 static volatile cc_state_t cc_state = CCS_SEARCHING;
@@ -1764,7 +1765,7 @@ int main() {
     uint8_t hits[2][VBI_LINES];
     memset(hits, 0, sizeof hits);
     // Per search round, lines that decoded to two bytes (accepted or with a parity error) and the run-in's
-    // balance on each line; per second, rounds where the best line decoded but was not accepted (a weak signal)
+    // balance on each line; per second, rounds where line 20 or 21 decoded but was not accepted (a weak signal)
     uint8_t decoded[2][VBI_LINES];
     uint16_t bal_high[2][VBI_LINES], bal_total[2][VBI_LINES];
     memset(decoded, 0, sizeof decoded); memset(bal_high, 0, sizeof bal_high); memset(bal_total, 0, sizeof bal_total);
@@ -2041,10 +2042,12 @@ int main() {
                             printf("CC found: line %d in field %c (accepted bytes in field A: %d of %d, field B: %d of %d)\n",
                                    VBI_FIRST + bl, 'A' + bt, hits[0][bl], SEARCH_LOOPS, hits[1][bl], SEARCH_LOOPS);
                         } else {
-                            // The line that decoded most often; two of three decoded but not locked = weak
+                            // The line that decoded most often; two of three decoded but not locked = weak. Only lines
+                            // 20-21, where captions are (21, or 20 if the count is one off): a disc without captions can
+                            // have a signal on line 19 that looks like them, and RV1 is not to be adjusted for that
                             int dbest = 0, dl = 0, dt = 0;
                             for (int tt = 0; tt < 2; tt++)
-                                for (int l = 0; l < VBI_LINES; l++)
+                                for (int l = CC_WEAK_FIRST - VBI_FIRST; l < VBI_LINES; l++)
                                     if (decoded[tt][l] > dbest) { dbest = decoded[tt][l]; dl = l; dt = tt; }
                             if (dbest >= SEARCH_LOOPS - 1) {
                                 n_weak_rounds++;

@@ -136,11 +136,13 @@ extern volatile uint32_t file_fp_version;
 #define FILE_STARTS_MAX 8
 // With the file's rate (1 = normal, 0.95904 = made for PAL). "L21G" is read as rate 1.
 // With statistics per side start (same order as the starts). Saved as "L21I"; "L21H" and "L21G"
-// are read with empty statistics.
+// are read with empty statistics. The ends that are kept are a record of their own after the block ("L21D").
 typedef struct {
     uint32_t confirmed_s;      // confirmed playback on the side in seconds (at the file's current rate)
     int32_t  max_ms;      // the longest file time confirmed on the side (-1 = none)
+    int32_t  end_ms;      // where a done side ends, kept when the side after it is forgotten (-1 = where the next side starts)
 } file_side_t;
+#define FILE_SIDE_NONE ((file_side_t){ 0, -1, -1 })   // a side nothing is known about yet
 // num_start/num_nr = the user's number for the side that starts at num_start (num_nr 0 = none; saved only if
 // num_start is one of the starts). The other sides are numbered in the film's order from it.
 // The captions come from item (k = 0 to count - 1, in time order; k counts up, but may start over), so that the

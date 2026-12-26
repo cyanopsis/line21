@@ -253,12 +253,12 @@ static bool tv_picture(const char *file) {
         while (!text_step(NULL)) {}
         for (int f = 0; f < 2; f++) {
             field_build_t b;
-            const uint32_t delay = 294;                              // TEXT_DELAY: the picture's left edge on the TV
+            const uint32_t delay = 1816;                             // TEXT_DELAY: the picture's left edge on the TV
             field_build_begin(&b, stream, f, line, delay, settings.interlace, settings.yellow, corner);
             field_build_step(&b, NULL);
             int y = 2 * -10 + f;                                     // the TV shows from about line 10 of what Line21 counts
             for (uint32_t p = 0; p + 2 < b.n; y += 2) {
-                uint32_t x0 = 72 + (stream[p] - delay) / 2, n = (stream[p + 1] + 1) * 3;
+                uint32_t x0 = 72 + (stream[p] - delay) / PX_CYCLES, n = (stream[p + 1] + 1) * 3;
                 p += 2;
                 for (uint32_t i = 0; i < n; i++) {
                     uint32_t v = stream[p + i / 3] >> (10 * (i % 3)), x = x0 + i;

@@ -73,7 +73,7 @@ fast blanking).
 
 | Part | Status |
 |---|---|
-| Firmware | Version 1.0.0: [Releases](https://github.com/cyanopsis/line21/releases) |
+| Firmware | Version 1.0.5: [Releases](https://github.com/cyanopsis/line21/releases) |
 | Assembly guide | [docs/assembly-guide.md](docs/assembly-guide.md) |
 | Enclosure | Work in progress |
 | Quick start guide | [docs/quick-start.md](docs/quick-start.md) |

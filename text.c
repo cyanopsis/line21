@@ -502,13 +502,13 @@ void field_build_begin(field_build_t *b, uint32_t *stream, int field, int first_
     b->j = 0;
     if (first_line < CORNER_LINE + CORNER_H / 2) with_corner = false;   // the text is too high: no corner
     // Lines above the text: wait out the line and write three black pixels without fast blanking.
-    // The corner's lines: wait until the corner's left edge (2 cycles per pixel) and output the corner.
+    // The corner's lines: wait until the corner's left edge (PX_CYCLES per pixel) and output the corner.
     for (int i = 0; i < first_line; i++) {
         int j = i - CORNER_LINE;
         if (with_corner && j >= 0 && j < CORNER_H / 2) {
             int r1 = interlace ? 2 * j + field : 2 * j;
             int r2 = interlace ? r1 : 2 * j + 1;
-            stream[n++] = lead_delay + 2 * CORNER_X;
+            stream[n++] = lead_delay + PX_CYCLES * CORNER_X;
             stream[n++] = CORNER_W / 3 - 1;
             for (int x = 0; x < CORNER_W; x += 3) {
                 uint32_t ord = 0;
@@ -768,7 +768,7 @@ uint32_t panel_build(uint32_t *s0, uint32_t *s1, uint32_t max, int first_line, i
         for (int r = b0; r < end; r++) {                 // every picture line belongs to one of the fields
             const uint8_t *row = canvas[r - b0];
             uint32_t *u = s[r & 1] + (uint32_t)first_line * 3u + (uint32_t)(r / 2) * per_line;
-            *u++ = lead_delay + 2 * (uint32_t)x0;
+            *u++ = lead_delay + PX_CYCLES * (uint32_t)x0;
             *u++ = (uint32_t)triples - 1;
             for (int x = 0; x < PANEL_W; x += 3)
                 *u++ = panel_code(row[x]) | (panel_code(row[x + 1]) << 10) | (panel_code(row[x + 2]) << 20);

@@ -73,7 +73,8 @@ Storage format B:
   header (CRC of itself and of the data) written last; a changed post is written
   beside the old one, which is erased after. The fingerprint block (`L21I`, with
   `L21N`) is unchanged inside its post and belongs to the file's content (CRC-32
-  and length). It holds up to 5000 captions; Magic Sync reads it where it lies
+  and length). An optional record after it (`L21D`) keeps where a done side ends
+  when the side after it is forgotten. It holds up to 5000 captions; Magic Sync reads it where it lies
   in flash and keeps only new captions in RAM until the next save
 - every SRT file has 32 kB kept for its fingerprint, and one more 32 kB is kept
   as the spare, so that Line21 never runs out of space when it saves by itself

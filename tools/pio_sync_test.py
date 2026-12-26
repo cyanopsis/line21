@@ -73,14 +73,14 @@ hs_w=[ (v>>16)*0.2 for v,t in fifo if v and (v>>16)*0.2>3]
 print('hs low loops*0.2: median %.2f -> offset %.2f'%(st.median(hs_w),4.7-st.median(hs_w)))
 print('words',len(fifo),'disturbances',sum(1 for v,t in fifo if v==0),'real',sum(1 for v,t in fifo if v))
 print('true pulses',len(truth))
-# text_line 25 MHz: 0.4 steps/cycle
-T=[('w',1,0),('w',0,0),('jp',0,7),('jp',0,7),('jp',0,7),('jp',0,7),('ev',None,0),('j',0,0)]
-_,ev=pio(T,99,sig,0.4)
+# text_line 150 MHz: 1/15 steps/cycle
+T=[('w',1,0),('w',0,5),('jp',0,31),('nop',None,15),('jp',0,31),('nop',None,15),('jp',0,31),('nop',None,15),('jp',0,0),('ev',None,0),('j',0,0)]
+_,ev=pio(T,99,sig,1/15)
 print('text_line: accepted edges',len(ev),'(true',len(truth),')')
 Vb=[('w',1,0),('w',0,0),('jp',0,2),('jp',0,2),('jp',0,2),('ev',None,0),('j',0,0)]
 _,ev2=pio(Vb,99,sig,10/8.056)
 print('vbi: accepted edges',len(ev2))
-# check that text_line's edges are at true starts (+1.3 us)
+# check that text_line's edges are at true starts (+1.0 us)
 st_s=[a for a,k in truth]
 import bisect
 wrong=0

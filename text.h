@@ -8,6 +8,7 @@
 
 #define CANVAS_W     576            // pixels per line, 80 ns per pixel = 46.08 us
 #define CANVAS_H     96             // picture lines, 48 per field (two text rows)
+#define PX_CYCLES    12             // text_line.pio's cycles per pixel (6.7 ns each)
 #define TRIPLES  (CANVAS_W / 3)    // three pixels per 32-bit word
 #define OUTLINE    2              // width of the outline in pixels
 #define MAX_LINE 200            // highest first line for the canvas in the field
@@ -69,7 +70,7 @@ enum { DOT_NONE, DOT_YELLOW, DOT_RED, DOT_GREEN, DOT_PAUSE };
 void draw_corner(const char *utf8, int light, bool black, int dot);   // always in Modern
 
 // The field stream for field 0 or 1. first_line is counted from the first
-// line after vertical sync, lead_delay in PIO cycles (40 ns) after the start of the
+// line after vertical sync, lead_delay in PIO cycles (6.7 ns) after the start of the
 // line sync. interlace = false gives the same picture in both fields (line doubling).
 // corner = true: the corner is output on lines CORNER_LINE onwards (if the text is lower).
 // Built in slices for core 1. field_build_begin writes the lines above the text (and the corner);

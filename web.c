@@ -724,7 +724,7 @@ static void answer_sides(struct tcp_pcb *pcb, connection_t *a) {
                               "\"need\":%lu,\"maxMs\":%ld,\"green\":%s,\"playing\":%s,\"captions\":%d,\"label\":%d}", i ? "," : "", i + 1, (long)x->start,
                               (long long)x->end, x->end_of_file ? "file" : "next", (unsigned long)x->confirmed_s, (unsigned long)x->required_s,
                               (long)x->max_ms, x->green ? "true" : "false", x->playing ? "true" : "false",
-                              player_side_captions(slot, x->start, x->end, x->end_of_file), x->label);
+                              player_side_captions(slot, sdp, i), x->label);
     }
     n += (size_t)snprintf(json + n, max - n, "]}");
     if (n >= max) n = max - 1;

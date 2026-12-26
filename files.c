@@ -16,6 +16,7 @@
 #define FP_MAGIC_H 0x4832314Cu // "L21H": like L21G, with the file's rate (millionths) right after the header
 #define FP_MAGIC_I 0x4932314Cu // "L21I": like L21H, with statistics per side start after the rate
 #define FP_MAGIC_N 0x4E32314Cu // "L21N": the side number, a record of its own right after the block (see fp_num_t)
+#define FP_MAGIC_D 0x4432314Cu // "L21D": the ends of done sides, a record after the block and the side number (see fp_ends_t)
 
 uint8_t shared_buffer[BUFFER_MAX] __attribute__((aligned(4)));   // also the bootrom's work area for the buy
 int buffer_owner = BUFFER_FREE;
@@ -834,9 +835,10 @@ bool files_upgrade_step(void) {
 // start_valid = number of saved side starts (0 or 1 in older files; up to FILE_STARTS_MAX in the last
 // version). The first is in the header, the rest right after the checksums. The "L21G" format is the same.
 typedef struct { uint32_t magic, length, captions, count; int32_t start_ms; uint32_t start_valid; } fp_header_t;
-#define FP_SIDES (FILE_STARTS_MAX * sizeof(file_side_t))   // The statistics per side start (64 bytes)
-// The most captions that fit, and the most that are accepted (5000, so that a side number record always fits too)
-#define FP_ROOM ((FILE_FP_SLOT - sizeof(fp_header_t) - 4u - FP_SIDES - 4u * (FILE_STARTS_MAX - 1) - 12u) / 6u)
+typedef struct { uint32_t confirmed_s; int32_t max_ms; } fp_side_t;   // file_side_t as saved in the block
+#define FP_SIDES (FILE_STARTS_MAX * sizeof(fp_side_t))   // The statistics per side start (64 bytes)
+// The most captions that fit, and the most that are accepted (5000, so that the records after the block always fit too)
+#define FP_ROOM ((FILE_FP_SLOT - sizeof(fp_header_t) - 4u - FP_SIDES - 4u * (FILE_STARTS_MAX - 1) - 12u - 4u - 4u * FILE_STARTS_MAX) / 6u)
 #define FP_MAX ((uint32_t)FILE_FP_MAX)
 _Static_assert(FILE_FP_MAX <= FP_ROOM, "the fingerprint post is too small for FILE_FP_MAX captions");
 
@@ -848,6 +850,11 @@ static const uint8_t *fp_data(const fp_header_t *a) {
 // The user's number for one side ("Edit side"); the other sides are numbered in the film's
 // order from it. An optional record after the block.
 typedef struct { uint32_t magic; int32_t start_ms; uint32_t nr; } fp_num_t;
+// Where done sides end (file_side_t.end_ms, same order as the starts, -1 = not kept). An optional record after the block
+// and the side number, written only when an end is kept. Older firmware does not look there. Not in a package: its film is
+// whole, so every side ends where the next one starts.
+typedef struct { uint32_t magic; int32_t end_ms[FILE_STARTS_MAX]; } fp_ends_t;
+static bool fp_ends(int slot, const fp_header_t *a, fp_ends_t *e);
 
 // The fingerprint post of the file in the slot (by its content), or 0
 static uint32_t fp_post(int slot) {
@@ -901,11 +908,16 @@ int file_fp_sides(int slot, file_side_t *dst, int max) {
     if (!a || a->start_valid == 0 || a->start_valid > FILE_STARTS_MAX) return 0;
     int n = (int)a->start_valid;
     if (n > max) n = max;
+    fp_ends_t e;
+    bool ends = fp_ends(slot, a, &e);
     for (int i = 0; i < n; i++) {
-        dst[i].confirmed_s = 0; dst[i].max_ms = -1;
+        dst[i] = FILE_SIDE_NONE;
         if (a->magic != FP_MAGIC_I) continue;
-        memcpy(&dst[i], (const uint8_t *)(a + 1) + 4u + (uint32_t)i * sizeof(file_side_t), sizeof(file_side_t));
-        if (dst[i].confirmed_s > 100u * 3600u) dst[i].confirmed_s = 0;   // erased flash (0xFFFFFFFF) or unreasonable
+        fp_side_t s;
+        memcpy(&s, (const uint8_t *)(a + 1) + 4u + (uint32_t)i * sizeof s, sizeof s);
+        dst[i].confirmed_s = s.confirmed_s > 100u * 3600u ? 0 : s.confirmed_s;   // erased flash (0xFFFFFFFF) or unreasonable
+        dst[i].max_ms = s.max_ms;
+        if (ends) dst[i].end_ms = e.end_ms[i];
     }
     return n;
 }
@@ -963,11 +975,11 @@ static int fp_write(int slot, uint32_t length, fill_t fill, void *ctx) {
 }
 
 // The block as file_fp_save builds it: the header, the rate, the statistics, the times, the checksums, the other side
-// starts and the side number, byte by byte
+// starts, the side number and the ends of done sides, byte by byte
 typedef struct {
-    fp_header_t a; uint32_t ppm; file_side_t sd[FILE_STARTS_MAX]; fp_num_t num;
+    fp_header_t a; uint32_t ppm; fp_side_t sd[FILE_STARTS_MAX]; fp_num_t num; fp_ends_t ends;
     file_fp_item_t item; void *ctx; const int32_t *start;
-    uint32_t o_sd, o_t, o_s, o_f, o_n;
+    uint32_t o_sd, o_t, o_s, o_f, o_n, o_e;
     int k; uint32_t t; uint16_t chksum;     // the latest item asked for (each is asked for 2 or 4 times in a row)
 } fp_build_t;
 
@@ -992,7 +1004,8 @@ static void fill_fp(void *ctx, uint32_t o, uint8_t *dst, uint32_t n) {
         else if (k < b->o_s) { fp_item(b, (int)((k - b->o_t) / 4u)); dst[i] = ((const uint8_t *)&b->t)[(k - b->o_t) % 4u]; }
         else if (k < b->o_f) { fp_item(b, (int)((k - b->o_s) / 2u)); dst[i] = ((const uint8_t *)&b->chksum)[(k - b->o_s) % 2u]; }
         else if (k < b->o_n) dst[i] = ((const uint8_t *)(b->start + 1))[k - b->o_f];
-        else dst[i] = ((const uint8_t *)&b->num)[k - b->o_n];
+        else if (k < b->o_e) dst[i] = ((const uint8_t *)&b->num)[k - b->o_n];
+        else dst[i] = ((const uint8_t *)&b->ends)[k - b->o_e];
     }
 }
 
@@ -1008,7 +1021,14 @@ int file_fp_save(int slot, file_fp_item_t item, void *ctx, int count, int starts
     b.a = (fp_header_t){ FP_MAGIC_I, h->length, h->captions, (uint32_t)count, starts ? start[0] : 0, (uint32_t)starts };
     b.ppm = (uint32_t)(rate * 1e6 + 0.5);
     memset(b.sd, 0xFF, sizeof b.sd);                   // The statistics, empty slots 0xFF
-    if (sides && starts) memcpy(b.sd, sides, (size_t)starts * sizeof b.sd[0]);
+    memset(b.ends.end_ms, 0xFF, sizeof b.ends.end_ms); // -1: not kept
+    b.ends.magic = FP_MAGIC_D;
+    bool ends = false;
+    for (int i = 0; sides && i < starts; i++) {
+        b.sd[i] = (fp_side_t){ sides[i].confirmed_s, sides[i].max_ms };
+        b.ends.end_ms[i] = sides[i].end_ms;
+        if (sides[i].end_ms >= 0) ends = true;
+    }
     b.item = item; b.ctx = ctx; b.start = start; b.k = -1;
     b.o_sd = sizeof b.a + 4u;                          // the rate is between the header and the statistics
     b.o_t = b.o_sd + FP_SIDES;                         // ... and the statistics before the times
@@ -1020,6 +1040,8 @@ int file_fp_save(int slot, file_fp_item_t item, void *ctx, int count, int starts
     if (num_ok) { num_ok = false; for (int i = 0; i < starts; i++) if (start[i] == num_start) num_ok = true; }
     b.num = (fp_num_t){ FP_MAGIC_N, num_start, (uint32_t)num_nr };
     if (num_ok) length += sizeof b.num;
+    b.o_e = length;
+    if (ends) length += sizeof b.ends;                 // fits: FP_MAX <= FP_ROOM
     return fp_write(slot, length, fill_fp, &b);
 }
 
@@ -1054,6 +1076,15 @@ static bool fp_num_at(const uint8_t *a, uint32_t n, uint32_t room, fp_num_t *num
 
 // The block's length as saved in its post (the side number record is inside it or not at all)
 static uint32_t fp_room(int slot) { uint32_t loc = fp_post(slot); return loc ? post_of(loc)->f.length : 0; }
+
+static bool fp_ends(int slot, const fp_header_t *a, fp_ends_t *e) {
+    uint32_t n = fp_length(a), room = fp_room(slot);
+    fp_num_t num;
+    if (fp_num_at((const uint8_t *)a, n, room, &num)) n += sizeof num;
+    if (n + sizeof *e > room) return false;
+    memcpy(e, (const uint8_t *)a + n, sizeof *e);
+    return e->magic == FP_MAGIC_D;
+}
 
 bool file_fp_number(int slot, int32_t *start, int *nr) {
     const fp_header_t *a = fp_header(slot);

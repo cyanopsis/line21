@@ -88,6 +88,7 @@ typedef struct {
     int32_t  start;              // the file's time where the side starts (ms, can be negative)
     int64_t  end;               // the file's time where the side ends (the next side's start, otherwise the end of the file)
     bool     end_of_file;        // the end is the end of the file (no later side known)
+    bool     end_kept;           // a done side whose next side was forgotten: the end is the one kept with it
     uint32_t confirmed_s, required_s;     // confirmed playback and what green requires (s)
     int32_t  max_ms;             // the longest file time that has been confirmed (-1 = none)
     bool     green;
@@ -185,8 +186,8 @@ typedef struct {
 } mem_report_t;
 void mem_report(mem_report_t *r);
 
-// Captions in the file's fingerprint from start up to end (to_end: to the end of the file)
-int player_side_captions(int slot, int32_t start, int64_t end, bool to_end);
+// Captions in the file's fingerprint for side i of sd: a done side to its end, others as far as they have been followed
+int player_side_captions(int slot, const player_sides_t *sd, int i);
 
 // Defined in line21.c: the TV is redrawn (e.g. when learning is started from the web page)
 void request_redraw(void);

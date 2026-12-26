@@ -1,24 +1,30 @@
 ; Outputs a text row pixel by pixel on GP0-GP9 (RGB + fast blanking).
-; PIO clock 25 MHz: each pixel takes 2 cycles = 80 ns.
+; PIO clock 150 MHz, undivided: each pixel takes 12 cycles = 80 ns. The row starts on a whole cycle after the line
+; sync, so the clock's step (6.7 ns) is how much the lines can shift sideways against each other. A slower clock
+; shows as waves in vertical edges, moving with the small difference between the player's clock and the Pico's.
 ; Autopull after 30 bits: each word gives three pixels of 10 bits.
 ; Per line: delay (cycles), number of triples - 1, then the triples.
+; Together with vbi.pio this fills the PIO block's 32 instructions.
 .program text_line
 .wrap_target
     out x, 30           ; delay after the start of the line sync
     out y, 30           ; number of triples - 1
 in_sync:
     wait 1 pin 0        ; wait until the sync is high
-    wait 0 pin 0        ; the line sync starts (falling edge)
-    jmp pin in_sync [7]    ; The sync must be low for 1.3 us (four checks),
-    jmp pin in_sync [7]    ; otherwise it is a disturbance in the picture and not a line sync
-    jmp pin in_sync [7]
-    jmp pin in_sync [7]
+    wait 0 pin 0 [5]    ; the line sync starts (falling edge)
+    jmp pin in_sync [31]   ; The sync must be low for 1.0 us (four checks, 48 cycles = 0.32 us apart),
+    nop [15]               ; otherwise it is a disturbance in the picture and not a line sync
+    jmp pin in_sync [31]
+    nop [15]
+    jmp pin in_sync [31]
+    nop [15]
+    jmp pin in_sync
 delay:
-    jmp x-- delay       ; 40 ns per loop
+    jmp x-- delay       ; 6.7 ns per loop
 pix:
-    out pins, 10 [1]    ; pixel 1: 2 cycles
-    out pins, 10 [1]    ; pixel 2: 2 cycles
-    out pins, 10        ; pixel 3: 2 cycles together with the jump
+    out pins, 10 [11]   ; pixel 1: 12 cycles
+    out pins, 10 [11]   ; pixel 2: 12 cycles
+    out pins, 10 [10]   ; pixel 3: 12 cycles together with the jump
     jmp y-- pix
     mov pins, null      ; turn off fast blanking after the last pixel
 .wrap

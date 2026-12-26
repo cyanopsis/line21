@@ -2,4 +2,4 @@
 // What changed in each version is in the commit messages (git log).
 #pragma once
 
-#define LINE21_VERSION "1.0.0"
+#define LINE21_VERSION "1.0.5"

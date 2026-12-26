@@ -324,4 +324,4 @@ log from Files. To troubleshoot on your own, see the [log guide](log-guide.md).
 
 ---
 
-Written for firmware 1.0.0.
+Written for firmware 1.0.5.

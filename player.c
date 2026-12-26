@@ -215,6 +215,23 @@ static magic_answer_t cand_s;
 static bool     gap_side;                    // after a long gap: a lock that moves the clock more than GAP_SIDE_MS means a side
 static bool     gap_known;                   // after a long gap that came before a confirmation: the next lock may recognize a known side
 #define GAP_SIDE_MS     5000                   // started at the picture (the player was stopped or the side turned); a pause moves < 1 s
+// What is known about the latest change of disc side, whichever file is chosen. A side start can only be told from a pause by
+// where the film was before the picture went away and where it came back, and the file may be chosen, or the clock reset,
+// before Magic Sync has found the new place. The place is kept in its file's own time, so the clock may be moved,
+// reset or run at another speed meanwhile. crc: the file (file_crc). Not sure of the place before = nothing is learned.
+typedef struct { bool ok; uint32_t crc; int32_t ms; } place_t;
+static place_t  left;                        // where the film was at left_t, when its file was left or the clock reset ...
+static uint64_t left_t;
+static double   left_rate;                   // ... and the file's rate (the film goes on until the picture goes away)
+static place_t  before;                      // where the film was when the picture went away
+static place_t  turn;                        // the same when it came back after a long gap, at turn_t. ok: it may be a new side
+static uint64_t turn_t;
+static bool     turn_sure;                   // it is the start of a side whatever came before (the clock started with the picture)
+static bool     turn_wait;                   // the next lock compares the place with turn
+static bool     ref_turn;                    // the reference comes from turn: a gap before the confirmation ends it
+static struct { bool ok, gap; uint32_t crc; int32_t start; } stay;   // the side that was playing when its file was left or the
+                                             // clock reset. gap: a long gap since, so the place must agree with turn
+static int32_t  ref_other, ref_near;         // a start from turn: no side start within ref_near ms of ref_other (0 = no such limit)
 static int      cand_i;                      // the candidate being scored ...
 static int32_t  cand_e;                      // ... and the offset within it
 
@@ -320,6 +337,7 @@ static void magic_section(void) {
     cand_n = 0; cand_pending = false;             // set again by the caller when a new side is possible
     gap_side = false;
     gap_known = false;
+    turn_wait = false;                            // offered again by the caller (turn_offer)
     magic_placed = false;
     magic_t_search = time_us_64();
     // Auto: quiet check in every new section (a search you started continues). Off: never.
@@ -429,6 +447,7 @@ static void reset_text(void);
 static void ref_set(int32_t shift) {
     ref_ok = true; ref_unsure = false; ref_shift = shift; ref_n = ref_before = 0;
     ref_mid = false;
+    ref_turn = false; ref_near = 0;
 }
 
 static void ref_move(int32_t d) {                   // the clock was moved d ms: the CC times follow
@@ -449,6 +468,7 @@ static void ref_cc(uint32_t t) {
 
 static void ref_gap(void) {                       // the disc picture was gone: pause or jump?
     if (!ref_ok) return;
+    if (ref_turn) { ref_ok = false; return; }         // its lock was not confirmed, so nothing vouches for the place
     ref_unsure = true;
     ref_before = ref_n;
 }
@@ -480,6 +500,75 @@ static void shift_with_live(int32_t d) {
 }
 
 static void drift_reset(void) { drift_sum = 0; drift_n = 0; }
+
+// Magic Sync has confirmed the clock and nothing has happened since: the clock is the film's place in the chosen file
+static bool place_sure(void) {
+    int32_t by_hand = adjustment - placed_adjustment;
+    return source >= 0 && mode != CLOCK_STOP && magic == MAGIC_LOCKED && magic_confirmed && !magic_after_gap &&
+           by_hand > -GAP_SIDE_MS / 2 && by_hand < GAP_SIDE_MS / 2;
+}
+
+// The file is left (or chosen again) or the clock reset while the film goes on
+static void place_leave(void) {
+    // The side too: when the film goes on where it was, it is still on that side. In a pause the place is in before, and
+    // just after a long one in turn
+    uint32_t crc = source >= 0 ? file_crc(source) : 0;
+    bool after_gap = mode == CLOCK_RUNS && !place_sure() && turn.ok && !turn_sure && turn.crc == crc;
+    if (crc && (after_gap || (mode == CLOCK_RUNS && place_sure()) || (mode == CLOCK_PAUSE && before.ok && before.crc == crc)) &&
+        !(side_nr < 0 && stay.ok && stay.crc == crc)) {      // chosen again before it was confirmed: what is known stays
+        stay.ok = side_nr >= 0 && side_nr < n_starts;
+        stay.gap = after_gap;
+        stay.crc = crc;
+        if (stay.ok) stay.start = starts[side_nr];
+    }
+    if (mode != CLOCK_RUNS || !place_sure()) return;
+    left_t = time_us_64();
+    left_rate = rate;
+    left = (place_t){ file_crc(source) != 0, file_crc(source), clock_at_signed(left_t) };
+}
+
+// The disc picture went away at t
+static void place_gone(uint64_t t) {
+    before.ok = false;
+    if (mode == CLOCK_RUNS && place_sure()) before = (place_t){ file_crc(source) != 0, file_crc(source), clock_at_signed(t) };
+    else if (left.ok) { before = left; before.ms += (int32_t)((double)((int64_t)t - (int64_t)left_t) * left_rate / 1000.0); }
+    left.ok = false;
+}
+
+// A new section for the chosen file, after the picture came back: the next lock decides whether a side started with it
+static void turn_offer(void) {
+    turn_wait = turn.ok && source >= 0 && mode == CLOCK_RUNS && settings.magic_choice == 0;
+}
+
+// Did a side start with the picture? In the same file another place than before is enough (as for gap_side). In another
+// file it is only sure when the places are far apart: the other file can be the same film, timed for another release
+// or at another speed.
+static int32_t turn_near(void) {
+    if (turn_sure) return 0;
+    return turn.crc == file_crc(source) ? GAP_SIDE_MS : MID_SIDE_MS + (turn.ms > 0 ? turn.ms / 20 : 0);
+}
+
+static bool place_apart(int32_t a, int32_t b, int32_t near) { return near == 0 || a - b > near || b - a > near; }
+
+// The disc picture came back after the file was left: is it still known which side plays? A short gap (a pause, a skip)
+// changes no side, as when the file stays chosen. After a long one the place decides, so it must have been known.
+static void stay_picture(bool long_gap) {
+    if (long_gap ? !turn.ok || stay.gap : stay.gap) stay.ok = false;
+    stay.gap = long_gap;
+}
+
+// The side that was playing before the file was chosen again or the clock reset, if the film went on where it was
+// (index in starts[]), or -1. Asked at the confirmation, before turn is used up.
+static int stay_side(void) {
+    if (!stay.ok || source < 0 || stay.crc != file_crc(source)) return -1;
+    if (stay.gap && (!turn.ok || turn.crc != stay.crc || place_apart(clock_at_signed(turn_t), turn.ms, GAP_SIDE_MS))) return -1;
+    int32_t now = clock_at_signed(time_us_64());
+    int k = -1;
+    for (int i = 0; i < n_starts; i++) if (starts[i] - stay.start >= -2000 && starts[i] - stay.start <= 2000) k = i;
+    if (k < 0 || now < starts[k] || (sides[k].end_ms >= 0 && now > sides[k].end_ms)) return -1;
+    for (int i = 0; i < n_starts; i++) if (starts[i] > starts[k] && now >= starts[i]) return -1;   // on a later side
+    return k;
+}
 
 // The rate as text for the log and the web page: "PAL" for a file made for 25 frames/s, otherwise in per cent
 static void rate_text(double t, char *dst, size_t max) {
@@ -527,11 +616,12 @@ static bool chosen_side_done(int k) {               // k = index in starts[]
 }
 // A start at t inside a done side (a new start there would split a finished side). The last known side only where it
 // has been followed (up to max_ms): a later side's start beyond it must still be learned.
+// A done side whose next side is not known ends about where it was followed to: the next side's start may come a little before.
 static bool chosen_inside_done(int32_t t) {
     player_sides_t sd;
     if (source < 0 || sides_fill(source, &sd, false, NULL) <= 0) return false;
     for (int i = 0; i < sd.n; i++) {
-        int64_t end = sd.s[i].end_of_file ? (int64_t)sd.s[i].max_ms : sd.s[i].end;
+        int64_t end = sd.s[i].end_of_file ? (int64_t)sd.s[i].max_ms : sd.s[i].end_kept ? sd.s[i].end - MID_SIDE_MS : sd.s[i].end;
         if (side_done_at(&sd, i) && (int64_t)t > (int64_t)sd.s[i].start + 2000 && (int64_t)t < end) return true;
     }
     return false;
@@ -745,10 +835,17 @@ static void magic_lock(int32_t d, const char *how) {
             char t[24]; time_short(starts[i] < 0 ? 0u : (uint32_t)starts[i], t, sizeof t);
             ref_ok = false;                           // no side start learned and no restart question
             side_nr = i;
+            turn_wait = false;
             magic_event("Known side recognized: started at %s (%+ld ms)", t, (long)e);
             break;
         }
     }
+    // A change of side that came before the file was chosen or the clock reset. Not needed when the clock itself started
+    // with the picture and has run since (ref_ok).
+    bool turn_now = turn_wait && !side_now && !(ref_ok && !ref_unsure) &&
+                    place_apart(clock_at_signed(turn_t), turn.ms, turn_near());
+    turn_wait = false;
+    if (turn_now) ref_ok = false;
     if (ref_ok && ref_unsure) {                       // after an interruption: was it a pause or a jump?
         float p = ref_before >= 8 ? magic_score_list(ref_t, ref_before, 0) : 0.0f;
         if (ref_before >= 8 && p >= 5.0f) ref_unsure = false;
@@ -782,6 +879,10 @@ static void magic_lock(int32_t d, const char *how) {
     lock_how = strcmp(how, "fingerprint") == 0 ? 1 : prev == MAGIC_SEARCHING ? 0 : prev == MAGIC_DOUBT || prev == MAGIC_LOCKED ? 2 : 3;
     fp_paused = false; verify_n = 0;                // A new lock: the clock has a new basis
     if (side_now) side_at_picture(cand_t_picture);
+    else if (turn_now) {
+        side_at_picture(turn_t);
+        ref_turn = true; ref_other = turn.ms; ref_near = turn_near();    // compared again at the confirmation: this lock can still be wrong
+    }
     magic_note(how, d);
     char shift_str[24];
     shift_text(d, shift_str, sizeof shift_str);
@@ -813,6 +914,9 @@ static void magic_confirm(const char *why, const char *why_one) {
     magic_placed = true; placed_adjustment = adjustment;
     magic_after_gap = false;
     gap_side = gap_known = false; cand_n = 0; cand_pending = false;   // the place is known (e.g. the clock held after a long gap)
+    int same = stay_side();
+    stay.ok = false;
+    turn.ok = turn_wait = false;                      // whatever the change of side had to say is used now
     magic_t_after = time_us_64();
     after_prev = false; after_latest_t = 0; fp_dev_n = 0;
     fp_fresh();
@@ -820,6 +924,15 @@ static void magic_confirm(const char *why, const char *why_one) {
     fp_full_check();
     if (why[0]) magic_event("Confirmed (%s), +%d fingerprint lines", why_one, fresh);
     else magic_event("Confirmed, +%d fingerprint lines", fresh);
+    if (ref_ok && !place_apart(ref_shift, ref_other, ref_near)) {   // the film went on where it was: a pause
+        ref_ok = false;
+        printf("Clock: the film went on where it was before the picture went away: no side start\n");
+    }
+    if (same >= 0 && side_nr < 0 && !(ref_ok && !ref_unsure && !start_set_now)) {   // no side start to decide below
+        side_nr = same;
+        char t[24]; time_short(starts[same] < 0 ? 0u : (uint32_t)starts[same], t, sizeof t);
+        magic_event("Still on the side that started at %s", t);
+    }
     if (ref_ok && !ref_unsure && !start_set_now) {
         // The clock started at the beginning of the side: ref_shift is the file's time where the side starts. If it is already in
         // the list (at most 2 s off) it is adjusted, otherwise it is a new side (one file for the whole film covers
@@ -901,7 +1014,7 @@ static void magic_confirm(const char *why, const char *why_one) {
                 memmove(sides + out, sides + out + 1, (size_t)(FILE_STARTS_MAX - 1 - out) * sizeof sides[0]);
                 n_starts--;
             }
-            sides[n_starts].confirmed_s = 0; sides[n_starts].max_ms = -1;
+            sides[n_starts] = FILE_SIDE_NONE;
             side_nr = n_starts;
             starts[n_starts++] = ref_shift; start_changed = true;
             magic_note("side start (new)", ref_shift);
@@ -1477,6 +1590,7 @@ static void choose(int fresh, bool quiet) {
         magic_save_fp();
         left_unsaved();
     }
+    place_leave();                                     // a change of side while another file (or none) is chosen is remembered
     // The clock keeps running: a change in the middle of a film, e.g. from CC to a Swedish SRT file,
     // shows the new file from the same time. A CC recording in progress also continues.
     source = fresh;
@@ -1511,8 +1625,7 @@ static void choose(int fresh, bool quiet) {
         if (file_rate != rate) rate_switch(file_rate, (double)clock_ms());
         if (file_rate != 1.0) { char tt[32]; rate_text(file_rate, tt, sizeof tt); printf("Magic Sync: the file's rate %.6f (%s)\n", file_rate, tt); }
         // The statistics per side (after the rate, which could otherwise reset them)
-        memset(sides, 0, sizeof sides);
-        for (int i = 0; i < FILE_STARTS_MAX; i++) sides[i].max_ms = -1;
+        for (int i = 0; i < FILE_STARTS_MAX; i++) sides[i] = FILE_SIDE_NONE;
         file_fp_sides(source, sides, FILE_STARTS_MAX);
         for (int i = 0; i < n_starts; i++)
             printf("Magic Sync: side %d (start %+ld ms): %lu s confirmed\n", i + 1, (long)starts[i], (unsigned long)sides[i].confirmed_s);
@@ -1528,6 +1641,7 @@ static void choose(int fresh, bool quiet) {
     step_waiting = false; step_now = 0;
     magic_set_mode(MAGIC_OFF);
     magic_section();
+    turn_offer();
     // The choice is saved in flash (the file by name, in case the slot changes)
     settings.text_choice = (int8_t)source;
     const file_header_t *h = file_header(source);
@@ -1682,6 +1796,7 @@ void player_set_time(uint32_t ms, int32_t side_start) {
     else pause_ms = ms;
     adjustment = 0;
     side_nr = -1;                                     // Decided at the next confirmation
+    stay.ok = false;
     // The dashboard's "Go to film time" says nothing about the player's counter, so Magic Sync gets no
     // reference from it (ref_set(0) taught a two-sided film's side 2 as side 1, or a false side start at 0:00)
     if (side_start == PLAYER_SIDE_UNKNOWN) ref_ok = false;
@@ -1713,8 +1828,9 @@ static void automatic(void) {
     if (!disc && flash_caused(ta)) return;
     auto_disc = disc;
     rec_gone_us = disc ? 0 : (ta ? ta : 1);
-    if (!settings.automatic) return;
+    if (!settings.automatic) { left.ok = before.ok = turn.ok = stay.ok = false; return; }
     if (!disc) {                                      // the disc picture disappeared: pause
+        place_gone(ta);
         t_gone = ta;
         sync_nr_gone = sync_nr_now;
         uint32_t k = clock_at(ta);
@@ -1729,6 +1845,13 @@ static void automatic(void) {
         return;
     }
     // The disc picture appeared: new start or resume
+    // Only a long gap can be a new side. After a short one (a skip) the film is somewhere else than since the picture came.
+    turn = before;
+    turn.ok = before.ok && ta - t_gone > LONG_GAP_US && mode == CLOCK_PAUSE && auto_paused;
+    turn_t = ta;
+    turn_sure = false;
+    before.ok = false;
+    stay_picture(ta - t_gone > LONG_GAP_US);
     // The end of the side only counts if the picture has been gone for a while: at a side change by hand about 30 s, at a jump a few s
     bool fresh = mode == CLOCK_STOP || sync_nr_now != sync_nr_gone || ta - t_gone > NEW_START_US ||
               (side_end && ta - t_gone > SIDE_CHANGE_MIN_US);
@@ -1741,10 +1864,12 @@ static void automatic(void) {
         return;
     }
     if (fresh && (mode == CLOCK_STOP || auto_paused)) {
+        stay.ok = false;
         // A disc picture that is there as soon as Line21 starts (power on or a firmware
         // update during a film) is the middle of a side, not its start. The clock starts and Magic Sync finds the place,
         // but the confirmation learns no side start and offers no restart (ref_mid).
         bool at_boot = ta < BOOT_PICTURE_US;
+        turn_sure = turn.ok = !at_boot && (sync_nr_now != sync_nr_gone || ta - t_gone > LONG_GAP_US);
         start_at(ta, true, true);
         if (at_boot) {                                // an event: it is in the report of a log started later
             ref_mid = true;
@@ -1774,7 +1899,8 @@ static void automatic(void) {
         if (long_gap) {
             cand_setup(ta, true); cand_side = gap_side = placed; cand_t_picture = ta;
             gap_known = !placed && n_starts > 0;
-            if (!placed && source >= 0 && magic != MAGIC_OFF) printf("Clock: long gap before Magic Sync had confirmed the clock: a move after it is no side start\n");
+            if (!placed) turn_offer();
+            if (!placed && !turn_wait && source >= 0 && magic != MAGIC_OFF) printf("Clock: long gap before Magic Sync had confirmed the clock: a move after it is no side start\n");
         }
     }
 }
@@ -1783,6 +1909,7 @@ static void automatic(void) {
 void player_reset(void) {
     uint64_t ta; uint32_t sync_nr_now;
     bool disc = disc_picture_state(&ta, &sync_nr_now);
+    place_leave();
     if (mode != CLOCK_STOP) {
         if (recording_now) log_save();
         magic_save_fp();
@@ -1792,8 +1919,10 @@ void player_reset(void) {
     side_ask_to = 0;
     side_nr = -1;
     printf("Clock: reset%s\n", disc ? ", runs from 0" : ", starts with the disc picture");
-    if (disc && settings.automatic) start_at(time_us_64(), false, false);   // in the middle of the film: no side start
-    else magic_section();
+    if (disc && settings.automatic) {                 // in the middle of the film: a side start only if the picture came with one
+        start_at(time_us_64(), false, false);
+        turn_offer();
+    } else magic_section();
 }
 
 bool player_side_ask(void) { return side_ask_to && time_us_64() < side_ask_to; }
@@ -1841,6 +1970,7 @@ void player_magic_sync(void) {
     magic_event("Started by hand");
     magic_set_mode(MAGIC_SEARCHING);
     magic_section();
+    turn_offer();
     magic_begin_search();
 }
 
@@ -1954,7 +2084,9 @@ bool player_tick(void) {
         t_confirmed = now;
         if (dt > 1000000u) dt = 1000000u;
         if (side_nr >= 0 && side_nr < n_starts && mode == CLOCK_RUNS && magic == MAGIC_LOCKED && magic_confirmed &&
-            !fp_paused && !magic_manual && settings.magic_choice == 0) {
+            !fp_paused && !magic_manual && settings.magic_choice == 0 &&
+            // past the kept end of a done side the film is on a side that is not known: nothing is added to the done one
+            !(sides[side_nr].end_ms >= 0 && (int64_t)clock_ms() > sides[side_nr].end_ms)) {
             confirmed_rest_us += (uint32_t)dt;
             while (confirmed_rest_us >= 1000000u) { confirmed_rest_us -= 1000000u; sides[side_nr].confirmed_s++; confirmed_unsaved++; }
             int32_t k = (int32_t)clock_ms();
@@ -1963,6 +2095,7 @@ bool player_tick(void) {
                 // which otherwise only saves after 120 confirmed seconds or new captions (an extra save once per side)
                 int64_t end = file_end_ms;
                 for (int i = 0; i < n_starts; i++) if (starts[i] > starts[side_nr] && starts[i] < end) end = starts[i];
+                if (sides[side_nr].end_ms >= 0 && sides[side_nr].end_ms < end) end = sides[side_nr].end_ms;
                 if ((int64_t)sides[side_nr].max_ms < end - FILM_END_MARGIN_MS && (int64_t)k >= end - FILM_END_MARGIN_MS)
                     sides_changed = true;
                 sides[side_nr].max_ms = k;
@@ -2041,7 +2174,8 @@ int player_clear_fp(int slot) {
         magic_saved = 0; t_fp_saved = 0; fp_error = 0;
         n_starts = 0; num_nr = 0;
         start_known = start_changed = false;
-        memset(sides, 0, sizeof sides); side_nr = -1; sides_changed = false; confirmed_unsaved = 0;
+        for (int i = 0; i < FILE_STARTS_MAX; i++) sides[i] = FILE_SIDE_NONE;
+        side_nr = -1; sides_changed = false; confirmed_unsaved = 0;
         if (rate != 1.0) rate_switch(1.0, (double)clock_ms());   // The rate is cleared too
         rate_changed = false;
         // A confirmed lock stays: new captions build a new fingerprint from now on
@@ -2065,10 +2199,22 @@ static int side_remove(int32_t *st, file_side_t *sd, int n, int32_t start) {
         if (st[k] != start) continue;
         memmove(st + k, st + k + 1, (size_t)(n - k - 1) * sizeof st[0]);
         memmove(sd + k, sd + k + 1, (size_t)(n - k - 1) * sizeof sd[0]);
-        sd[n - 1].confirmed_s = 0; sd[n - 1].max_ms = -1;
+        sd[n - 1] = FILE_SIDE_NONE;
         return k;
     }
     return -1;
+}
+
+// A done side stays done when a side next to it is forgotten. It ends where the next side starts, so that end
+// is kept with the side before the next one is removed (n sides in sd, at the starts in st; forgotten: the start to remove).
+static void sides_keep_ends(int slot, const int32_t *st, file_side_t *sd, int n, int32_t forgotten) {
+    player_sides_t a;                                // about 0.4 kB on core 1's stack
+    if (sides_fill(slot, &a, false, NULL) != n) return;
+    for (int i = 0; i < a.n; i++) {
+        const player_side_t *x = &a.s[i];
+        if (x->index < 0 || x->index >= n || st[x->index] == forgotten || x->end_of_file || !side_done_at(&a, i)) continue;
+        sd[x->index].end_ms = (int32_t)x->end;
+    }
 }
 
 // Another file's block saved again with changed side starts or side number. The times and checksums are read
@@ -2084,7 +2230,7 @@ static int fp_rewrite(int slot, const int32_t *st, const file_side_t *sd, int n,
 // A file's saved sides (another file than the chosen one): starts, statistics and side number
 static int fp_sides_read(int slot, int32_t *st, file_side_t *sd, int32_t *n_start, int *n_nr) {
     int n = file_fp_starts(slot, st, FILE_STARTS_MAX);
-    for (int i = 0; i < FILE_STARTS_MAX; i++) { sd[i].confirmed_s = 0; sd[i].max_ms = -1; }
+    for (int i = 0; i < FILE_STARTS_MAX; i++) sd[i] = FILE_SIDE_NONE;
     file_fp_sides(slot, sd, FILE_STARTS_MAX);
     *n_nr = 0;
     if (!file_fp_number(slot, n_start, n_nr)) *n_nr = 0;
@@ -2106,6 +2252,7 @@ int player_forget_side(int slot, int32_t start) {
         memcpy(old_starts, starts, sizeof starts); memcpy(old_sides, sides, sizeof sides);
         int old_n = n_starts, old_nr = num_nr, old_side_nr = side_nr;
         bool old_known = start_known;
+        sides_keep_ends(slot, starts, sides, n_starts, start);
         side_remove(starts, sides, n_starts, start);
         n_starts--;
         if (num_nr && num_start == start) num_nr = 0;   // the number went with that side
@@ -2124,6 +2271,7 @@ int player_forget_side(int slot, int32_t start) {
     } else {
         int32_t st[FILE_STARTS_MAX]; file_side_t sd[FILE_STARTS_MAX]; int32_t ns; int nn;
         int n = fp_sides_read(slot, st, sd, &ns, &nn);
+        sides_keep_ends(slot, st, sd, n, start);
         if (side_remove(st, sd, n, start) < 0) return -4;
         // the side number goes with the side it was given to (file_fp_save drops it if that side is forgotten)
         int r = fp_rewrite(slot, st, sd, n - 1, ns, nn);
@@ -2248,6 +2396,11 @@ static int sides_fill(int slot, player_sides_t *dst, bool flash, uint32_t *first
         x->start = st[k];
         x->end_of_file = i == n - 1;                  // the last known start: the side ends where the file ends
         x->end = x->end_of_file ? (int64_t)dst->file_end + 1 : (int64_t)st[ord[i + 1]];
+        if (sd[k].end_ms >= 0 && sd[k].end_ms > st[k] && (int64_t)sd[k].end_ms < x->end) {   // a done side whose next side was forgotten (a start can be below 0)
+            x->end = sd[k].end_ms;
+            x->end_of_file = false;
+            x->end_kept = true;
+        }
         x->confirmed_s = sd[k].confirmed_s;
         x->max_ms = sd[k].max_ms;
         double length_s = ((double)x->end - (double)x->start) / dst->rate / 1000.0;
@@ -2288,7 +2441,12 @@ bool player_sides_done(const player_sides_t *sd) {
     int n = sd->n;
     if (n <= 0 || sd->file_end == 0) return false;
     if ((int64_t)sd->s[0].start > (int64_t)sd->file_first + FILM_END_MARGIN_MS) return false;   // a credit line may come before the disc
-    for (int i = 0; i < n; i++) if (!side_done_at(sd, i)) return false;
+    for (int i = 0; i < n; i++) {
+        if (!side_done_at(sd, i)) return false;
+        // a side that was forgotten leaves a gap after the done side before it
+        int64_t next = i + 1 < n ? (int64_t)sd->s[i + 1].start : (int64_t)sd->file_end;
+        if (sd->s[i].end_kept && sd->s[i].end < next - FILM_END_MARGIN_MS) return false;
+    }
     return true;
 }
 bool player_film_done(int slot) {
@@ -2301,15 +2459,18 @@ bool player_film_done(int slot) {
 static player_sides_t sd_export;                    // for the export and the web page (large: not on the stack)
 const player_sides_t *player_sides_read(int slot) { return player_sides(slot, &sd_export) < 0 ? NULL : &sd_export; }
 
-// How many captions the fingerprint holds for a side (the file's time, as the side's start and end).
-// The chosen file: what is saved and what is new, otherwise what is saved.
-int player_side_captions(int slot, int32_t start, int64_t end, bool to_end) {
-    if (to_end) end = INT64_MAX;
+// How many captions the fingerprint holds for side i. A side that is being learned: as far as it has been followed, so
+// that the number grows with the place (the captions stay when a side is forgotten, and a side whose next side is not known
+// reaches to the end of the film). The chosen file: what is saved and what is new, otherwise what is saved.
+int player_side_captions(int slot, const player_sides_t *sd, int i) {
+    const player_side_t *x = &sd->s[i];
+    int64_t start = x->start, end = x->end_of_file ? INT64_MAX : x->end;
+    if (!side_done_at(sd, i) && (int64_t)x->max_ms + 1 < end) end = (int64_t)x->max_ms + 1;   // max_ms -1: not followed yet
     if (slot == source) { fp_fresh(); return magic_fp_between(start, end); }
     const uint32_t *t; const uint16_t *s;
     int na = file_fp(slot, &t, &s), n = 0;
-    for (int i = 0; i < na; i++)
-        if ((int64_t)t[i] >= (int64_t)start && (int64_t)t[i] < end) n++;
+    for (int k = 0; k < na; k++)
+        if ((int64_t)t[k] >= start && (int64_t)t[k] < end) n++;
     return n;
 }
 
