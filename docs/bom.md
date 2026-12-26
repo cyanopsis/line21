@@ -1,7 +1,7 @@
 # Line21 Rev B – bill of materials
 
-Everything you need to order for one Line21 Rev B (version 1.1), grouped by
-part type. The connection list [hardware/rev-b/netlist.md](../hardware/rev-b/netlist.md)
+Everything you need to order for one Line21 Rev B, grouped by part type.
+The connection list [hardware/rev-b/netlist.md](../hardware/rev-b/netlist.md)
 is the reference: if this list and the connection list ever disagree, the
 connection list is right.
 
