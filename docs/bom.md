@@ -27,10 +27,10 @@ Notes column says which. When in doubt, use exactly what is listed.
 | 2 | Test pin | Only something to hold the multimeter probe against: TP1 is GND, TP3 is the caption threshold that you set with RV1. Any single pin works, or a short piece of stiff wire or a cut-off component lead | TP1, TP3 |
 | 1 | SCART socket, female, right angle, with a screw hole on each side | 21 pins, PCB mount. Models differ in size and fixing holes, which affects the board and the enclosure | X1 |
 | 1 | Prototype board, 80 × 120 mm, 30 × 43 separate plated-through holes, 2.54 mm | **Must have a copper rail along each long edge.** The rails are the ground of the layout: without them you have to make the ground traces yourself, and the layout no longer matches the [assembly guide](assembly-guide.md) | |
-| | Bare tinned copper wire, solid, 24–22 AWG (0.2–0.33 mm²) | for the traces on the solder side. Thinner is easier to bend, thicker lies straighter | |
-| | Insulated hook-up wire, 28–24 AWG (0.08–0.2 mm²) | for the 21 wires on the component side. Solid wire is easiest to put through the holes. Choose insulation that does not melt back when you solder, such as PTFE | |
+| | Bare tinned copper wire, solid, 24–22 AWG (0.2–0.33 mm²) | for the traces on the solder side, 1 m is enough. Thinner is easier to bend, thicker lies straighter | |
+| | Insulated hook-up wire, 28–24 AWG (0.08–0.2 mm²) | for the 21 wires on the component side, 2 m is enough. Solid wire is easiest to put through the holes. Choose insulation that does not melt back when you solder, such as PTFE | |
 
-## Resistors (1/4 W)
+## Resistors (1/4 W, 1%)
 
 | Qty | Value | Refs | Notes |
 |---|---|---|---|
@@ -57,9 +57,9 @@ level, so use exactly these values.
 
 | Qty | Value | Type | Refs |
 |---|---|---|---|
-| 1 | 470 pF | ceramic, NP0/C0G recommended, 5.08 mm. Sync filter: keep the value | C7 |
-| 7 | 100 nF | ceramic, 5.08 mm | C1, C2, C3, C5, C9, C11, C12 |
-| 3 | 10 µF | electrolytic, radial, 2.5 mm pitch | C4, C6, C8 |
+| 1 | 470 pF | ceramic, 50 V, NP0/C0G recommended, 5.08 mm lead spacing. Sync filter: keep the value | C7 |
+| 7 | 100 nF | ceramic, 50 V, 5.08 mm lead spacing | C1, C2, C3, C5, C9, C11, C12 |
+| 3 | 10 µF | electrolytic, 50 V, radial, 2.5 mm lead spacing | C4, C6, C8 |
 
 ## Connectors and cables to the panels
 
@@ -77,15 +77,15 @@ harder.
 | 3 | RCA jack for panel mounting (yellow, white, red) | to J1–J3 | video, audio left, audio right |
 | 1 | LED, yellow, 5 mm | D2, to J4 | The color and R27 (470 Ω) belong together: another color may need another resistor |
 | 1 | IR receiver TSOP38238 (38 kHz) | U3, to J5 | Other 38 kHz receivers may have another pin order: check it, the cable is wired for this one |
-| | Thin stranded wire for the cables | | |
+| | Stranded wire, 28–22 AWG (0.08–0.33 mm²), for the cables | | |
 
 ## To connect it
 
 | Qty | Part |
 |---|---|
-| 1 | SCART cable, standard (pin to pin), to the TV |
+| 1 | SCART cable, fully wired (21 pins, with RGB), to the TV |
 | 1 | RCA cable (video + stereo audio) from the LaserDisc player |
-| 1 | USB cable and a 5 V USB power supply for the Pico |
+| 1 | Micro-USB cable and a 5 V USB power supply for the Pico |
 | 1 | Optional: IR remote (38 kHz) to be learned by Line21: NEC, Samsung, Panasonic, Sony, RC5 and RC6 style codes are recognized, e.g. the LaserDisc player's own remote |
 
 ## Enclosure (optional)

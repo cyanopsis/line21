@@ -14,8 +14,9 @@ built and has its firmware.
 - An NTSC disc, with closed captions for CC and Magic Sync (PAL discs have not
   been tested)
 - A TV with a SCART input that accepts RGB
-- An RCA cable (video + stereo audio) and a standard SCART cable
-- A 5 V USB power supply and a USB cable
+- An RCA cable (video + stereo audio)
+- A SCART cable, fully wired (21 pins, with RGB)
+- A 5 V USB power supply and a micro-USB cable
 - A phone or computer on your Wi-Fi network
 - Optional: an SRT file with subtitles for your film
 - Optional: an IR remote with at least six free buttons
