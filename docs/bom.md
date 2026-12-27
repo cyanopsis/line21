@@ -78,6 +78,7 @@ harder.
 | 1 | LED, yellow, 5 mm | D2, to J4 | The color and R27 (470 Ω) belong together: another color may need another resistor |
 | 1 | IR receiver TSOP38238 (38 kHz) | U3, to J5 | Other 38 kHz receivers may have another pin order: check it, the cable is wired for this one |
 | | Stranded wire, 28–22 AWG (0.08–0.33 mm²), for the cables | | |
+| | Heat-shrink tubing, for the soldered legs | | |
 
 ## To connect it
 

@@ -347,6 +347,8 @@ picture, because the plug itself does not show which side is which.
   in the lower one.
 - Other IR receivers and ready-made IR modules can have another pin order. Check
   yours before you connect it.
+- Cover the soldered legs of the LED, the IR receiver and the RCA jacks with
+  heat-shrink tubing.
 
 ## Stage 12: ICs and first start
 
