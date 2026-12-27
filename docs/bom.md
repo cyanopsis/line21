@@ -90,15 +90,14 @@ harder.
 
 ## Enclosure (optional)
 
-The 3D-printed enclosure is not ready yet. Its files will be in
-[enclosure/](../enclosure/). It will fit only if your board has the same size and
-mounting holes and your SCART socket, RCA jacks and LED are placed the same way;
-parts from other suppliers can differ. The prototype needs these parts, which may
-still change:
+The 3D-printed enclosure is described in the [Enclosure Guide](enclosure-guide.md),
+and its files are in [enclosure/](../enclosure/). It fits only if your board has the
+same size and mounting holes and your SCART socket has the same shape and screw holes;
+parts from other suppliers can differ.
 
 | Qty | Part |
 |---|---|
-| 4 | M2 × 8 screws (board to bottom plate, straight into the plastic) |
-| 4 | M3 heat-set brass inserts, 4.6 mm |
-| 4 | M3 × 8 socket head screws (bottom plate) |
-| 2 | M3 screws for the SCART flange |
+| 4 | M2 × 6 screws (board to bottom plate, straight into the plastic) |
+| 4 | M3 heat-set brass inserts, 4.6 mm wide, up to 5.7 mm long |
+| 4 | M3 × 8 screws with a head up to 2 mm high (bottom plate) |
+| 2 | Self-tapping screws 3 × 10, pan head (SCART socket) |

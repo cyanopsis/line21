@@ -75,7 +75,7 @@ fast blanking).
 |---|---|
 | Firmware | Version 1.0.5: [Releases](https://github.com/cyanopsis/line21/releases) |
 | Assembly guide | [docs/assembly-guide.md](docs/assembly-guide.md) |
-| Enclosure | Work in progress |
+| Enclosure | [docs/enclosure-guide.md](docs/enclosure-guide.md) |
 | RCA output (composite video and stereo audio), for TVs without SCART | Planned. Needs a new version of the board; the SCART output stays |
 | Quick start guide | [docs/quick-start.md](docs/quick-start.md) |
 
