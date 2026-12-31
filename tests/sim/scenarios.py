@@ -363,6 +363,26 @@ def forget_the_next_side(s, place):
     to_the_end(s, "side 2 again")
     check(done_sides(s) == ([(0, True), (SIDE2, True)], True), "at the end: %s" % (done_sides(s),))
 
+def late_lock_on_a_short_side(s, place):
+    """A side of 29 min that is found only after 10 (no dialogue before): played through once, also with a pause, it is Done; with
+    a third skipped it is not"""
+    side2 = 29 * 60
+    replace_disc(s, lambda captions, late: [c for c in captions if c[0] - late > 560000])
+    s.do("sides", "0 %d" % side2)
+    skips = place % 2
+    s.do("play")
+    synced(s, "side 1", 1200)
+    if place % 4 == 0:
+        s.do("pause"); s.run(60); s.do("play"); s.run(5)
+    if skips:
+        s.do("skip", 600); s.run(5)
+        synced(s, "after the skip")
+    to_the_end(s, "side 1")
+    s.do("side", 2); s.do("play")
+    synced(s, "side 2")
+    sides = done_sides(s, 1)[0]
+    check([d for _, d in sides] == [not skips, False] and abs(sides[1][0] - side2) < 2, "sides: %s" % (sides,))
+
 def file_before_the_disc(s, place):
     """A file whose time 0 comes after the disc's start (side 1 starts before 0): the film is done, and only Forget changes it"""
     add_timed(s, "early.srt", 1.0, -FILE_LATE - 8000)
@@ -439,6 +459,58 @@ def real_session(s, place):
     s.run(30)
     side_starts(s, SIDE2)
 
+def replace_disc(s, change):
+    """Another disc and file, made from the made-up film: change() gets and gives [start, end, text] for the captions."""
+    def read(name):
+        out = []
+        with open(os.path.join(DATA, name), encoding="utf-8") as f:
+            for part in f.read().strip().split("\n\n"):
+                rows = part.split("\n")
+                h = [int(x) for x in re.findall(r"\d+", rows[1])]
+                out.append([((h[k] * 60 + h[k + 1]) * 60 + h[k + 2]) * 1000 + h[k + 3] for k in (0, 4)] + ["\n".join(rows[2:])])
+        return out
+    def write(path, captions):
+        t = lambda ms: "%02d:%02d:%02d,%03d" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join("%d\n%s --> %s\n%s\n\n" % (i + 1, t(a), t(b), x) for i, (a, b, x) in enumerate(captions)))
+    disc, file = os.path.join(s.tmp.name, "disc.srt"), os.path.join(s.tmp.name, "file.srt")
+    write(disc, change(read("synthetic-cc.srt"), 0)); write(file, change(read("synthetic.srt"), FILE_LATE))
+    s.disc = disc
+    s.do("disc", disc); s.do("sides", s.sides)
+    s.upload(file, "changed.srt"); s.source(1)
+
+def scene_that_comes_again(s, place):
+    """A scene from side 1 comes again early on side 2 (seen in a log): not taken for side 1, and side 2 is learned"""
+    a, b, to = 300000, 325000 + place * 200, SIDE2 * 1000 + 30000
+    def change(captions, late):
+        kept = [c for c in captions if not to - 2000 <= c[0] - late < to + b - a + 2000]
+        return sorted(kept + [[c[0] - a + to, c[1] - a + to, c[2]] for c in captions if a <= c[0] - late < b])
+    replace_disc(s, change)
+    s.do("play")
+    synced(s, "side 1"); s.run(600)
+    s.do("skip", 2700 + place - s.state()["film"] / 1000); s.run(5)
+    synced(s, "further on", 600)
+    s.do("stop"); s.run(2580)
+    s.do("side", 2); s.do("play")
+    synced(s, "side 2", 600)
+    s.run(300)
+    side_starts(s, 0, SIDE2)
+
+def quiet_film(s, place):
+    """A film with little dialogue: Magic Sync goes on listening for as long as it needs"""
+    replace_disc(s, lambda captions, late: [c for c in captions if int(c[0] - late + 400) // 1000 % 97 < 9])
+    s.do("playing", 300 + place); s.run(5)
+    synced(s, "start", 3000)
+
+def wrong_file(s, place):
+    """A file for another film: Magic Sync says so"""
+    wrong = os.path.join(s.tmp.name, "wrong.srt")
+    with open(os.path.join(DATA, "synthetic-4h-cc.srt"), encoding="utf-8") as f, open(wrong, "w", encoding="utf-8") as g:
+        g.write(f.read(200000).rsplit("\n\n", 1)[0] + "\n")
+    s.upload(wrong, "wrong.srt"); s.source(1)
+    s.do("play"); s.run(2400 + place)
+    check(s.state()["sync"] == "off" and any("No match in" in l for l in s.log), "no answer: %s" % s.state()["sync"])
+
 def dashboard(s, place):
     """The web server while a film plays"""
     s.do("play")
@@ -458,14 +530,11 @@ def dashboard(s, place):
 
 ALL = [normal, whole_film, turned_at_the_end, turned_after_an_overlap, skips, pauses, scan, middle_start, middle_start_paused, restart_middle, early_pause, skip_then_pause,
        from_the_start_again, turned_with_text_off, turned_and_chosen_before_play, turned_and_chosen_again, turned_and_reset, text_off_in_a_pause,
-       reset_after_a_pause, chosen_again_on_a_side, other_side_with_text_off, learned_again, another_file_in_a_pause, forget_the_next_side, file_before_the_disc, bad_cc, player_off, real_session, dashboard]
+       reset_after_a_pause, chosen_again_on_a_side, other_side_with_text_off, learned_again, another_file_in_a_pause, forget_the_next_side, late_lock_on_a_short_side, file_before_the_disc, bad_cc, player_off, real_session, scene_that_comes_again, quiet_film, wrong_file, dashboard]
 # scenario name: (text the error must hold, what is wrong)
 KNOWN = {
-    "turned_at_the_end": ("side starts learned", "side 2 starts within GAP_SIDE_MS of where side 1 ended, so the clock is right without a larger move, "
-                          "and only such a move makes player.c learn a side start: both sides are taken for one"),
     "middle_start_paused": ("side starts learned", "the picture comes later than BOOT_PICTURE_US after Line21 started, so the place where "
                             "the player was paused is taken for the start of a side"),
-    "skip_then_pause": ("side starts learned", "magic_placed holds over a skip, so the place of the pause is taken for the start of a side"),
 }
 RUNS = [(1, 0), (2, 37), (3, 95), (4, 160)]   # seed, place (seconds added)
 MANY = [(i, i * 11 % 240) for i in range(5, 25)]

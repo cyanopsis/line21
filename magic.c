@@ -590,7 +590,7 @@ static bool fp_vote(int32_t d, int idx, int32_t *d_out) {
 // The saved list lies in flash (up to 5000 captions, 30 kB), so only the checksums are read for every caption
 // (10 kB), and the times only for the few with the same checksum. Those are then taken in time order, as one list.
 #define MATCH_MAX 32
-bool magic_fp_match(uint32_t t, uint16_t chksum, int32_t *d_out) {
+bool magic_fp_match(uint32_t t, uint16_t chksum, int32_t *d_out, bool (*can_be)(int32_t d)) {
     if (!chksum || base_n + fp_n == 0) return false;
     static int idx;
     idx++;
@@ -602,7 +602,9 @@ bool magic_fp_match(uint32_t t, uint16_t chksum, int32_t *d_out) {
     for (int i = 0, j = 0; i < nb || j < nf; ) {
         bool from_base = i < nb && (j >= nf || base_t[bi[i]] <= fp_t[fi[j]]);
         uint32_t ft = from_base ? base_t[bi[i++]] : fp_t[fi[j++]];
-        if (fp_vote((int32_t)((int64_t)ft - t), idx, d_out)) return true;
+        int32_t d = (int32_t)((int64_t)ft - t);
+        if (can_be && !can_be(d)) continue;
+        if (fp_vote(d, idx, d_out)) return true;
     }
     return false;
 }

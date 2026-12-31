@@ -3,7 +3,7 @@
 How to read a Line21 log (Settings › Advanced › Log › Start log), and how to go from
 a complaint to an answer. For anyone who analyzes a log.
 
-Valid for firmware 1.0.5. When a change alters what the log prints, update this
+Valid for firmware 1.0.7. When a change alters what the log prints, update this
 file in the same delivery.
 
 ## 1. The file
@@ -165,9 +165,10 @@ Events that point to a problem:
 - `Lock doubtful (score …): checking, clock kept`. Fine if it is followed by
   `Clock checked … right` or `Confirmed`. Several in a row mean the wrong file,
   a damaged file, or another cut of the film.
-- `No match in 10 min, Magic Sync stopped` / `Check gave no answer in 10 min`.
+- `No match in 100 captions, Magic Sync stopped` / `Check gave no answer in 100 captions, clock kept`.
   Was CC found? Is it the right file for the side?
-- `Side start unknown (skip)`. The user skipped, so no side start was learned.
+- `Side start unknown (skip)`. The user skipped before the place was confirmed, so no side
+  start was learned.
 - `Disc picture N.N s after Line21 started: the middle of a side, no side start`,
   an event with the clock at 0:00:00. Line21 was switched on or updated
   while the disc played. It happens before any log can be started, so look for it
@@ -178,29 +179,22 @@ Events that point to a problem:
   pause before the first lock it can be `Side start unknown (…)` instead. No side
   start is learned and no restart is offered. Expected, not a fault. A player that stood paused when Line21 started still gives one:
   its picture comes later than 10 s.
-- `Clock: long gap before Magic Sync had confirmed the clock: a move after it is
-  no side start`. The picture was gone more than 15 s and Magic Sync had
-  not confirmed the clock since it last started over (the clock started or was
-  set, a file was chosen, Magic Sync was switched on, or a gap came while it
-  searched), or the clock was moved 2.5 s or more by hand after the confirmation.
-  The first lock after the gap moves the clock a lot, but that says nothing about
-  a new side. A known
-  side start found exactly at the picture (`Found at a candidate: a known side
-  start`) still counts; `the start of the file` then only gives the place. Any
-  other lock after such a gap (fingerprint, quiet check, search)
-  gives `Known side recognized: started at h:mm:ss.d (±N ms)` when the side would
-  have started at the picture within 2 s of a known start (typical: the file
-  chosen again, then the side played from its start). Only the side is set: the
-  saved start is not adjusted and no restart is offered. The dashboard's row for a side it cannot place is
-  `Side not recognized` / `Play it from the start`, shown only while the disc
-  plays. A new side start is not learned after such a gap: it is learned the next
-  time the side is seen from its start. The row does not come when Magic Sync had
-  confirmed the place before the picture went away and only the file was chosen
-  again, the subtitles were off or the clock was reset since: then the place
-  before and after the gap decide, and a new side start is learned as usual.
+- `MAGI near where the film was`. After a gap of more than 15 s Magic Sync first looks within
+  one minute of the place where the film was, which needs less proof, and then in the whole file.
+  The lock is confirmed as any other. A new side usually begins there.
+- `Known side recognized: started at h:mm:ss.d (±N ms)`. The picture was gone more than
+  15 s and the place before it was not known (Magic Sync had not confirmed it), so a new side cannot
+  be told from a pause. The side would have started at the picture within 2 s of a known start, so
+  it is that side. The saved start is not adjusted and no restart is offered. If no known
+  side fits, the dashboard's row is `Side not recognized` / `Play it from the start`, shown
+  only while the disc plays, and the side is learned the next time it is seen from its start.
 - `Clock: the film went on where it was before the picture went away: no side
-  start`. After a choice of file in a pause, the confirmed place shows that it was
+  start` (Serial line). The picture was gone more than 15 s, and the confirmed place shows that it was
   a pause and not a new side. Expected, not a fault.
+- `The file shows the clock is right after the gap: +N fingerprint lines` (or `was off`: then the
+  clock was corrected). After a pause on a side played for the first time there are no known
+  captions to check the clock with, so the SRT file does it after about 20 captions. What was
+  heard since the pause is then learned.
 - `Still on the side that started at h:mm:ss`. The file was chosen again (or the
   clock reset) in the middle of a side and the film went on where it was, so
   the side goes on being followed. Without it the row `Side not recognized` stays.

@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
             while (i < ccn && cc[i].t <= P + now) {
                 uint32_t t = clock0 + (uint32_t)(cc[i].t - P);
                 magic_live_add2(t, cc[i].row, cc[i].count, false);
-                if (fingerprint && magic_fp_match(t, magic_checksum(cc[i].row, cc[i].count), &d)) { locked = 1; now_last = now; break; }
+                if (fingerprint && magic_fp_match(t, magic_checksum(cc[i].row, cc[i].count), &d, NULL)) { locked = 1; now_last = now; break; }
                 i++;
             }
             if (!locked && !fingerprint && now % 10000 == 0) {

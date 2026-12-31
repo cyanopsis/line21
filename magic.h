@@ -105,7 +105,8 @@ void magic_fp_item(int k, uint32_t *t, uint16_t *chksum);
 int  magic_fp_between(int64_t from, int64_t to);
 // Compares a new live caption with the fingerprint. Gives true and d when two different captions point to the same
 // offset (within 0.6 s). The voting is reset with magic_live_reset.
-bool magic_fp_match(uint32_t t, uint16_t chksum, int32_t *d);
+// can_be (or NULL): says whether an offset is possible at all; the others are not counted.
+bool magic_fp_match(uint32_t t, uint16_t chksum, int32_t *d, bool (*can_be)(int32_t d));
 
 // Counters for the web page's fingerprint box, since the file was chosen or the fingerprint was cleared
 typedef struct {

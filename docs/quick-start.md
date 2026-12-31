@@ -121,7 +121,7 @@ other times the dot shows only for a few seconds, when it changes.
 | Syncing | Yellow | The same, but the clock is clearly wrong. Not always shown | At least 15 that do not fit the clock |
 | Confirming sync | Yellow | **The sync has locked.** The clock has moved to the place that fits best, and Line21 tests it with new captions | Usually 15–50 from the start |
 | In sync | Green | The place is confirmed, and the subtitles follow the disc | Usually 15–30 more after the lock |
-| Not synced | Red | No match after 10 minutes of Syncing. See [Troubleshooting](#magic-sync-and-srt-files) | |
+| Not synced | Red | No match in 100 captions. See [Troubleshooting](#magic-sync-and-srt-files) | |
 | CC weak | Red | The disc's captions are too weak to use. [Adjust RV1](#newly-built-board-adjust-rv1) | |
 | Magic Sync paused | None | You adjusted the timing yourself | |
 
@@ -325,4 +325,4 @@ log from Files. To troubleshoot on your own, see the [log guide](log-guide.md).
 
 ---
 
-Written for firmware 1.0.5.
+Written for firmware 1.0.7.
