@@ -47,7 +47,7 @@ fast blanking).
 - Magic Sync needs a disc with closed captions. Without them you set the time
   yourself, and the subtitles start and pause with the disc picture.
 - Video in is composite only (RCA), no S-video. Video out is SCART only. An RCA
-  output is planned, see [Status](#status).
+  output is in the works, see [Status](#status).
 - The fonts have Western European characters. Other alphabets, such as Greek or
   Cyrillic, need your own build of the firmware with those characters added in
   `tools/font.py`.
@@ -76,7 +76,7 @@ fast blanking).
 | Firmware | Version 1.0.5: [Releases](https://github.com/cyanopsis/line21/releases) |
 | Assembly guide | [docs/assembly-guide.md](docs/assembly-guide.md) |
 | Enclosure | [docs/enclosure-guide.md](docs/enclosure-guide.md) |
-| RCA output (composite video and stereo audio), for TVs without SCART | Planned. Needs a new version of the board; the SCART output stays |
+| RCA output (composite video and stereo audio), for TVs without SCART | Working prototype on a breadboard. The board and the build guide are not ready yet |
 | Quick start guide | [docs/quick-start.md](docs/quick-start.md) |
 
 ## Build your own
